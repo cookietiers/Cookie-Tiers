@@ -59,7 +59,6 @@ async function fetchDbFile(rawPath) {
   return await res.text();
 }
 
-
 const AUTO_REFRESH_MS = 15000;
 
 let game = "mc";
@@ -132,10 +131,16 @@ async function fetchRobloxProfile(player) {
   }
 }
 
+function showAvatarFallback(img) {
+  img.style.display = "none";
+  const fallback = img.nextElementSibling;
+  if (fallback) fallback.style.display = "grid";
+}
+
 function hydrateTsbAvatars(list) {
   list.forEach(async (p) => {
     const info = await fetchRobloxProfile(p);
-    if (!info || !info.avatarUrl) return;
+    if (!info || !info.avatarUrl || info.avatarUrl === "assets/cookie-tiers-logo.webp") return;
     document
       .querySelectorAll(`.tsb-avatar-img[data-roblox="${encodeURIComponent(p.ign)}"]`)
       .forEach((img) => {
@@ -321,7 +326,6 @@ function parseTsbMains(raw) {
 }
 
 function parseTsbLine(line) {
-  // Format: roblox-discord-discordId-robloxId-tier-sub-elo-mains-[region]-[retired|active]
   const p = line.split("-");
   if (p.length < 7) return null;
 
@@ -360,11 +364,9 @@ function parseTsbLine(line) {
   }
 
   const mains = parseTsbMains(mainsRaw);
-
-  const tierScore = (TSB_TIER_RANK[tier] || 1) * 100;
-  const subScore = (TSB_SUB_RANK[sub] || 1) * 25;
-  const mainScore = mains.points * 10;
-  const total = tierScore + subScore + mainScore + elo;
+  const tierRank = TSB_TIER_RANK[tier] || 1;
+  const subRank = TSB_SUB_RANK[sub] || 1;
+  const total = tierRank * 100 + subRank * 25 + mains.points * 10 + elo;
 
   return {
     mode: "tsb",
@@ -379,6 +381,23 @@ function parseTsbLine(line) {
     retired,
     total,
   };
+}
+
+function compareTsbPlayers(a, b) {
+  // Strict hierarchy: Tier -> Sub-level -> Elo -> Mains -> IGN
+  const tierDiff = (TSB_TIER_RANK[b.tier] || 0) - (TSB_TIER_RANK[a.tier] || 0);
+  if (tierDiff !== 0) return tierDiff;
+
+  const subDiff = (TSB_SUB_RANK[b.sub] || 0) - (TSB_SUB_RANK[a.sub] || 0);
+  if (subDiff !== 0) return subDiff;
+
+  const eloDiff = (b.elo || 0) - (a.elo || 0);
+  if (eloDiff !== 0) return eloDiff;
+
+  const mainsDiff = (b.mains?.points || 0) - (a.mains?.points || 0);
+  if (mainsDiff !== 0) return mainsDiff;
+
+  return String(a.ign || "").localeCompare(String(b.ign || ""));
 }
 
 function parseDatabaseText(rawText, mode) {
@@ -481,7 +500,7 @@ function renderTsbBoard(filtered) {
   viewTitle.textContent = "TSB Rankings";
   tsbWrap.style.display = "flex";
 
-  const list = [...filtered].sort((a, b) => b.total - a.total);
+  const list = [...filtered].sort(compareTsbPlayers);
 
   if (!list.length) {
     tsbWrap.innerHTML = `<div class="empty-state">No TSB players found. Add entries to <code>data/db tsb.txt</code>.</div>`;
@@ -507,7 +526,8 @@ function renderTsbBoard(filtered) {
       const cached = p.robloxId
         ? robloxCache.get(`id:${p.robloxId}`)
         : robloxCache.get(`user:${p.ign.toLowerCase()}`);
-      const hasAvatar = cached && cached.avatarUrl && cached.avatarUrl !== "assets/cookie-tiers-logo.webp";
+      const hasAvatar = Boolean(cached && cached.avatarUrl && cached.avatarUrl !== "assets/cookie-tiers-logo.webp");
+      const retiredTag = p.retired ? `<span class="retired-pill">Retired</span>` : "";
 
       const mainHtml = p.mains.isAll
         ? `<span class="main-pill all">ALL (${p.mains.points}/${TSB_CHARACTERS.length})</span>`
@@ -527,12 +547,16 @@ function renderTsbBoard(filtered) {
                 data-roblox="${encodeURIComponent(p.ign)}"
                 src="${hasAvatar ? cached.avatarUrl : ""}"
                 alt="${p.ign}"
+                onerror="showAvatarFallback(this)"
                 style="width:100%; height:100%; object-fit:cover; display:${hasAvatar ? "block" : "none"};"
               />
               <span style="display:${hasAvatar ? "none" : "grid"}; place-items:center; width:100%; height:100%;">${initials}</span>
             </div>
             <div>
-              <div class="player-name">${p.ign}</div>
+              <div class="name-line">
+                <span class="player-name">${p.ign}</span>
+                ${retiredTag}
+              </div>
               <div class="player-sub">${p.discord ? `@${p.discord}` : "TSB Player"}</div>
             </div>
           </div>
