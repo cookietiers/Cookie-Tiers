@@ -321,7 +321,7 @@ function parseTsbMains(raw) {
 }
 
 function parseTsbLine(line) {
-  // Format: roblox-discord-discordId-robloxId-tier-sub-elo-mains-region
+  // Format: roblox-discord-discordId-robloxId-tier-sub-elo-mains-[region]-[retired|active]
   const p = line.split("-");
   if (p.length < 7) return null;
 
@@ -333,20 +333,30 @@ function parseTsbLine(line) {
   const sub = (p[5] || "L").trim().toUpperCase();
   const elo = Math.max(0, Math.min(100, Number(p[6]) || 0));
 
-  const rest = p.slice(7);
+  const tokens = p.slice(7).map((t) => t.trim()).filter(Boolean);
+  let retired = false;
+
+  if (tokens.length > 0) {
+    const last = tokens[tokens.length - 1].toLowerCase();
+    if (last === "retired" || last === "active") {
+      retired = last === "retired";
+      tokens.pop();
+    }
+  }
+
   let region = "GLB";
   let mainsRaw = "";
 
-  if (rest.length >= 2) {
-    const lastToken = (rest[rest.length - 1] || "").trim().toUpperCase();
-    if (REGIONS[lastToken]) {
-      region = REGIONS[lastToken];
-      mainsRaw = rest.slice(0, -1).join("-");
+  if (tokens.length >= 2) {
+    const lastUpper = tokens[tokens.length - 1].toUpperCase();
+    if (REGIONS[lastUpper]) {
+      region = REGIONS[lastUpper];
+      mainsRaw = tokens.slice(0, -1).join("-");
     } else {
-      mainsRaw = rest.join("-");
+      mainsRaw = tokens.join("-");
     }
   } else {
-    mainsRaw = rest.join("-");
+    mainsRaw = tokens.join("-");
   }
 
   const mains = parseTsbMains(mainsRaw);
@@ -366,7 +376,7 @@ function parseTsbLine(line) {
     sub: TSB_SUB_RANK[sub] ? sub : "L",
     elo,
     mains,
-    retired: false,
+    retired,
     total,
   };
 }
