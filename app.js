@@ -39,7 +39,7 @@ const TSB_TIER_RANK = {
 const TSB_SUB_RANK = { L: 1, M: 2, H: 3 };
 const TSB_SUB_LABEL = { L: "LOW", M: "MID", H: "HIGH" };
 
-const API_BASE = "http://78.154.103.23:15370";
+const API_BASE = "https://cookietiers.wispbyte.app";
 
 const DB_PATHS = {
   mc: `${API_BASE}/db/mc`,
