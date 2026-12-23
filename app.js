@@ -39,10 +39,26 @@ const TSB_TIER_RANK = {
 const TSB_SUB_RANK = { L: 1, M: 2, H: 3 };
 const TSB_SUB_LABEL = { L: "LOW", M: "MID", H: "HIGH" };
 
+const API_BASE = "http://78.154.103.23:15370";
+
 const DB_PATHS = {
-  mc: "data/db mc.txt",
-  tsb: "data/db tsb.txt",
+  mc: `${API_BASE}/db/mc`,
+  tsb: `${API_BASE}/db/tsb`,
 };
+
+async function fetchDbFile(rawPath) {
+  const url = /^https?:\/\//i.test(rawPath)
+    ? rawPath
+    : rawPath.split("/").map(encodeURIComponent).join("/");
+  const sep = url.includes("?") ? "&" : "?";
+  const res = await fetch(`${url}${sep}t=${Date.now()}`, {
+    cache: "no-store",
+    mode: "cors",
+  });
+  if (!res.ok) return null;
+  return await res.text();
+}
+
 
 const AUTO_REFRESH_MS = 15000;
 
@@ -362,13 +378,6 @@ function parseDatabaseText(rawText, mode) {
     .filter(Boolean)
     .map((line) => (mode === "tsb" ? parseTsbLine(line) : parseMcLine(line)))
     .filter((entry) => entry && entry.ign);
-}
-
-async function fetchDbFile(rawPath) {
-  const encoded = rawPath.split("/").map(encodeURIComponent).join("/");
-  const res = await fetch(`${encoded}?t=${Date.now()}`, { cache: "no-store" });
-  if (!res.ok) return null;
-  return await res.text();
 }
 
 async function loadDatabase(forceRender = false) {
