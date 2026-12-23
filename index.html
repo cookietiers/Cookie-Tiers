@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cookie Tiers</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="nav">
+      <div class="brand-group">
+        <a class="brand-link" href="#">
+          <img
+            class="brand-logo"
+            src="assets/cookie-tiers-logo.webp"
+            alt="Cookie Tiers"
+            onerror="this.style.display='none'; document.getElementById('brandFallback').style.display='inline-flex';"
+          />
+          <span id="brandFallback" class="brand-fallback">🍪 COOKIE TIERS</span>
+        </a>
+        <div class="mode-switch">
+          <button class="mode-btn active" data-game="mc">Minecraft</button>
+          <button class="mode-btn" data-game="tsb">TSB</button>
+        </div>
+      </div>
+      <input id="search" class="search" type="text" placeholder="Search player or Discord..." />
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="kitBar" class="kit-bar"></div>
+
+    <div class="board-meta">
+      <span id="viewTitle" class="view-title">Overall Rankings</span>
+      <span id="countText">0 players</span>
+    </div>
+
+    <div id="rankLegend" class="rank-legend">
+      Golden (5 chips) › Choco (4) › Baked (3) › Dough (2) › Crumb (1) · A bitten cookie is the lower half of its rank · R = retired
+    </div>
+
+    <div id="overallWrap">
+      <div class="col-headers">
+        <div>#</div>
+        <div>Player</div>
+        <div style="text-align:center;">Region</div>
+        <div style="text-align:right;">Tiers</div>
+      </div>
+      <div id="rows" class="rows"></div>
+    </div>
+
+    <div id="tierGridWrap" class="tier-grid" style="display:none;"></div>
+    <div id="tsbWrap" class="tsb-wrap" style="display:none;"></div>
+  </main>
+
+  <div id="backdrop" class="backdrop">
+    <div class="modal">
+      <button id="closeModal" class="close-x" aria-label="Close">×</button>
+      <div class="avatar-ring">
+        <img id="mAvatar" src="" alt="Player skin" />
+      </div>
+      <h2 id="mName" class="modal-name"></h2>
+      <div class="modal-badges">
+        <div id="mTitle" class="combat-badge">Combatant</div>
+        <div id="mRetired" class="retired-badge" style="display:none;">RETIRED</div>
+      </div>
+      <div id="mDiscord" class="modal-discord"></div>
+      <a id="mNameMC" class="namemc-btn" href="#" target="_blank" rel="noopener noreferrer">NameMC ↗</a>
+
+      <div class="section-label">Position</div>
+      <div class="pos-banner">
+        <div id="mRank" class="pos-num">1.</div>
+        <div id="mOverall" class="pos-text">OVERALL (0 cookies)</div>
+      </div>
+
+      <div id="mExtraSection" style="display:none;">
+        <div class="section-label">TSB Details</div>
+        <div id="mTsbDetails" class="modal-tsb-box"></div>
+      </div>
+
+      <div class="section-label">Tiers</div>
+      <div id="mTiers" class="modal-tiers"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

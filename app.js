@@ -1,0 +1,798 @@
+const KITS = [
+  { key: "vanilla",       label: "Vanilla",          emoji: "💎", icon: "assets/vanilla.svg" },
+  { key: "uhc",           label: "UHC",              emoji: "❤️", icon: "assets/uhc.svg" },
+  { key: "shieldlessUhc", label: "Shieldless UHC",   emoji: "🛡️", icon: "assets/shieldlessuhc.svg" },
+  { key: "pot",           label: "Pot",              emoji: "🧪", icon: "assets/pot.svg" },
+  { key: "netheriteOp",   label: "NethPot",          emoji: "🔮", icon: "assets/nethop.svg" },
+  { key: "smp",           label: "SMP",              emoji: "🟢", icon: "assets/smp.svg" },
+  { key: "moneySmp",      label: "MoneySMP",         emoji: "💰", icon: "assets/moneysmp.svg" },
+  { key: "sword",         label: "Sword",            emoji: "⚔️", icon: "assets/sword.svg" },
+  { key: "axe",           label: "Axe",              emoji: "🪓", icon: "assets/axe.svg" },
+  { key: "mace",          label: "Mace",             emoji: "🔨", icon: "assets/mace.svg" },
+  { key: "spearMace",     label: "Spear Mace",       emoji: "🔱", icon: "assets/spearmace.svg" },
+  { key: "htCart",        label: "HT Cart",          emoji: "🛒", icon: "assets/htcart.svg" },
+  { key: "ltCart",        label: "LT Cart",          emoji: "🛍️", icon: "assets/ltcart.svg" },
+];
+
+const TSB_CHARACTERS = [
+  { code: "S",  name: "Saitama" },
+  { code: "G",  name: "Garou" },
+  { code: "Mg", name: "Monster Garou" },
+  { code: "Ge", name: "Genos" },
+  { code: "So", name: "Sonic" },
+  { code: "Mb", name: "Metal Bat" },
+  { code: "As", name: "Atomic Samurai" },
+  { code: "T",  name: "Tatsumaki" },
+  { code: "Su", name: "Suiryu" },
+  { code: "C",  name: "Child Emperor" },
+  { code: "Zm", name: "Zombie Man" },
+];
+
+const TSB_TIER_RANK = {
+  HT1: 10, LT1: 9,
+  HT2: 8,  LT2: 7,
+  HT3: 6,  LT3: 5,
+  HT4: 4,  LT4: 3,
+  HT5: 2,  LT5: 1,
+};
+
+const TSB_SUB_RANK = { L: 1, M: 2, H: 3 };
+const TSB_SUB_LABEL = { L: "LOW", M: "MID", H: "HIGH" };
+
+const DB_PATHS = {
+  mc: "data/db mc.txt",
+  tsb: "data/db tsb.txt",
+};
+
+const AUTO_REFRESH_MS = 15000;
+
+let game = "mc";
+let kit = "overall";
+let players = { mc: [], tsb: [] };
+let lastSnapshots = { mc: "", tsb: "" };
+let isLoading = false;
+
+const robloxCache = new Map();
+
+function buildRobloxHeadshotUrl(robloxId) {
+  return `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${encodeURIComponent(robloxId)}&size=180x180&format=Png&isCircular=false`;
+}
+
+async function fetchRobloxProfile(player) {
+  const username = typeof player === "string" ? player : player?.ign;
+  const presetId = typeof player === "object" ? String(player?.robloxId || "").trim() : "";
+  const key = String(username || "").trim().toLowerCase();
+  if (!key && !presetId) return null;
+
+  const cacheKey = presetId ? `id:${presetId}` : `user:${key}`;
+  if (robloxCache.has(cacheKey)) return robloxCache.get(cacheKey);
+
+  const fallback = {
+    userId: presetId || null,
+    profileUrl: presetId
+      ? `https://www.roblox.com/users/${encodeURIComponent(presetId)}/profile`
+      : `https://www.roblox.com/search/users?keyword=${encodeURIComponent(username)}`,
+    avatarUrl: "assets/cookie-tiers-logo.webp",
+  };
+
+  try {
+    let userId = presetId;
+
+    if (!userId) {
+      const userRes = await fetch("https://users.roproxy.com/v1/usernames/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ usernames: [username], excludeBannedUsers: false }),
+      });
+      if (!userRes.ok) throw new Error("user lookup failed");
+      const userData = await userRes.json();
+      const user = userData?.data?.[0];
+      if (!user?.id) {
+        robloxCache.set(cacheKey, fallback);
+        return fallback;
+      }
+      userId = String(user.id);
+    }
+
+    let avatarUrl = fallback.avatarUrl;
+    const thumbRes = await fetch(buildRobloxHeadshotUrl(userId));
+    if (thumbRes.ok) {
+      const thumbData = await thumbRes.json();
+      const imageUrl = thumbData?.data?.[0]?.imageUrl;
+      if (imageUrl) avatarUrl = imageUrl;
+    }
+
+    const result = {
+      userId,
+      profileUrl: `https://www.roblox.com/users/${encodeURIComponent(userId)}/profile`,
+      avatarUrl,
+    };
+    robloxCache.set(cacheKey, result);
+    if (key) robloxCache.set(`user:${key}`, result);
+    return result;
+  } catch {
+    robloxCache.set(cacheKey, fallback);
+    return fallback;
+  }
+}
+
+function hydrateTsbAvatars(list) {
+  list.forEach(async (p) => {
+    const info = await fetchRobloxProfile(p);
+    if (!info || !info.avatarUrl) return;
+    document
+      .querySelectorAll(`.tsb-avatar-img[data-roblox="${encodeURIComponent(p.ign)}"]`)
+      .forEach((img) => {
+        img.src = info.avatarUrl;
+        img.style.display = "block";
+        const fallback = img.nextElementSibling;
+        if (fallback) fallback.style.display = "none";
+      });
+  });
+}
+
+function animateEloBars() {
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      document.querySelectorAll(".tsb-elo-fill[data-elo]").forEach((bar) => {
+        const target = Math.max(0, Math.min(100, Number(bar.dataset.elo) || 0));
+        bar.style.width = `${target}%`;
+      });
+    });
+  });
+}
+
+const CODE_POINTS = { H5: 60, L5: 45, H4: 30, L4: 20, H3: 10, L3: 6, H2: 4, L2: 3, H1: 2, L1: 1 };
+
+const REGIONS = {
+  EU: "EU", NA: "NA", AS: "AS", SA: "SA", OC: "OC", AF: "AF", ME: "ME", GLB: "GLB",
+};
+
+function kitIconHtml(kitInfo, className = "kit-icon") {
+  if (!kitInfo.icon) return `<span class="${className}">${kitInfo.emoji}</span>`;
+  return `<img class="${className} kit-svg" src="${kitInfo.icon}" alt="${kitInfo.label}" onerror="this.outerHTML='<span class=\\'${className}\\'>${kitInfo.emoji}</span>'" />`;
+}
+
+function parseRegion(token) {
+  const code = String(token || "").trim().toUpperCase();
+  return REGIONS[code] || "GLB";
+}
+
+function regionBadge(region) {
+  const r = parseRegion(region);
+  return `<div class="region-pill reg-${r.toLowerCase()}" title="Region: ${r}">${r}</div>`;
+}
+
+function parseCode(token) {
+  let code = String(token || "").trim().toUpperCase();
+  const retired = code.startsWith("R");
+  if (retired) code = code.slice(1);
+  return CODE_POINTS[code] ? { code, retired } : { code: "", retired: false };
+}
+
+function codeToTier(code) {
+  if (!code) return { cls: "empty", tier: 0, high: false };
+  const high = code[0] === "H";
+  return { cls: high ? "ht" : "lt", tier: 6 - Number(code[1]), high };
+}
+
+function normalizeName(text) {
+  return String(text || "").toLowerCase().normalize("NFD").replace(/\u0307/g, "").replace(/ı/g, "i");
+}
+
+function nameMatches(name, query) {
+  const n = normalizeName(name);
+  if (n.includes(query)) return true;
+  if (query.length < 5) return false;
+  let prev = new Array(n.length + 1).fill(0);
+  for (let i = 1; i <= query.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= n.length; j++) {
+      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (query[i - 1] === n[j - 1] ? 0 : 1));
+    }
+    prev = row;
+  }
+  return Math.min(...prev) <= 1;
+}
+
+const COOKIE_EDGE = Array.from({ length: 12 }, (_, i) => {
+  const point = (k) => {
+    const a = (k / 12) * Math.PI * 2;
+    return `${(22 + 18.5 * Math.cos(a)).toFixed(2)} ${(22 + 18.5 * Math.sin(a)).toFixed(2)}`;
+  };
+  return `${i ? "" : `M${point(0)}`}A5.4 5.4 0 0 1 ${point(i + 1)}`;
+}).join("") + "Z";
+let cookieId = 0;
+
+const RANK_NAMES = { 1: "Golden", 2: "Choco", 3: "Baked", 4: "Dough", 5: "Crumb" };
+const CHIP_SPOTS = {
+  1: [[15, 16], [28, 17], [22, 23], [15, 29], [29, 29]],
+  2: [[15, 16], [28, 17], [15, 29], [29, 29]],
+  3: [[15, 16], [22, 23], [29, 29]],
+  4: [[15, 16], [29, 29]],
+  5: [[22, 23]],
+};
+
+function cookieBadge(kitInfo, entry) {
+  const t = codeToTier(entry.code);
+  const id = `bite${++cookieId}`;
+  const bitten = t.tier && !t.high;
+  const bite = bitten
+    ? `<mask id="${id}" maskUnits="userSpaceOnUse" x="-4" y="-4" width="52" height="52"><rect x="-4" y="-4" width="52" height="52" fill="#fff"/><circle cx="38" cy="8" r="10"/><circle cx="29" cy="1" r="5.5"/><circle cx="44" cy="19" r="5.5"/></mask>`
+    : "";
+  const chips = (CHIP_SPOTS[t.tier] || [])
+    .map(([x, y]) => `<circle class="chip" cx="${x}" cy="${y}" r="3.5"/><circle class="shine" cx="${x - 1}" cy="${y - 1.1}" r="1"/>`)
+    .join("");
+  const name = t.tier
+    ? `${entry.retired ? "Retired " : ""}${t.high ? "" : "Bitten "}${RANK_NAMES[t.tier]} (${entry.code})`
+    : "Unranked";
+  const tag = entry.retired ? `<b class="r-tag">R</b>` : "";
+  return `<div class="cookie t${t.tier} ${entry.retired ? "is-old" : ""}" title="${kitInfo.label}: ${name}">
+    <div class="cookie-face"><svg viewBox="0 0 44 44" role="img" aria-label="${name}">${bite}<g ${bitten ? `mask="url(#${id})"` : ""}><path d="${COOKIE_EDGE}"/>${t.tier ? `<circle class="crust" cx="22" cy="22" r="16"/>` : ""}${chips}</g></svg>${tag}</div>
+    ${kitIconHtml(kitInfo, "cookie-kit-icon")}</div>`;
+}
+
+function combatTitle(total) {
+  if (total >= 300) return "Cookie Grandmaster";
+  if (total >= 200) return "Cookie Master";
+  if (total >= 100) return "Cookie Ace";
+  return "Cookie Taster";
+}
+
+function parseRetired(flag) {
+  const v = String(flag || "").trim().toLowerCase();
+  return v === "retired" || v === "true" || v === "1" || v === "yes" || v === "r";
+}
+
+function parseMcLine(line) {
+  const p = line.split("-");
+  if (p.length < 4) return null;
+
+  const order = KITS.map((k) => k.key);
+  const ranks = {};
+  const scores = {};
+  order.forEach((key, i) => {
+    ranks[key] = parseCode(p[4 + i]);
+    scores[key] = CODE_POINTS[ranks[key].code] || 0;
+  });
+
+  const kitTotal = Object.values(scores).reduce((sum, val) => sum + (Number.isFinite(val) ? val : 0), 0);
+
+  return {
+    mode: "mc",
+    ign: (p[0] || "").trim(),
+    discord: (p[1] || "").trim(),
+    region: parseRegion(p[3]),
+    retired: parseRetired(p[17]) || Object.values(ranks).some((r) => r.retired),
+    ranks,
+    scores,
+    total: kitTotal,
+  };
+}
+
+function parseTsbMains(raw) {
+  const value = String(raw || "").trim();
+  const lower = value.toLowerCase();
+
+  if (lower === "e" || lower === "everything" || lower === "all") {
+    return { isAll: true, isNone: false, chars: [...TSB_CHARACTERS], points: TSB_CHARACTERS.length };
+  }
+
+  if (!value || lower === "nan" || lower === "none") {
+    return { isAll: false, isNone: true, chars: [], points: 0 };
+  }
+
+  let rest = value;
+  const matched = [];
+  const sortedChars = [...TSB_CHARACTERS].sort((a, b) => b.code.length - a.code.length);
+
+  while (rest.length > 0) {
+    const hit = sortedChars.find((c) => rest.toLowerCase().startsWith(c.code.toLowerCase()));
+    if (hit) {
+      if (!matched.some((m) => m.code === hit.code)) matched.push(hit);
+      rest = rest.slice(hit.code.length);
+    } else {
+      rest = rest.slice(1);
+    }
+  }
+
+  return {
+    isAll: matched.length === TSB_CHARACTERS.length,
+    isNone: matched.length === 0,
+    chars: matched,
+    points: matched.length,
+  };
+}
+
+function parseTsbLine(line) {
+  // Format: roblox-discord-discordId-robloxId-tier-sub-elo-mains-region
+  const p = line.split("-");
+  if (p.length < 7) return null;
+
+  const roblox = (p[0] || "").trim();
+  const discord = (p[1] || "").trim();
+  const robloxIdRaw = (p[3] || "").trim();
+  const robloxId = /^\d+$/.test(robloxIdRaw) ? robloxIdRaw : "";
+  const tier = (p[4] || "LT5").trim().toUpperCase();
+  const sub = (p[5] || "L").trim().toUpperCase();
+  const elo = Math.max(0, Math.min(100, Number(p[6]) || 0));
+
+  const rest = p.slice(7);
+  let region = "GLB";
+  let mainsRaw = "";
+
+  if (rest.length >= 2) {
+    const lastToken = (rest[rest.length - 1] || "").trim().toUpperCase();
+    if (REGIONS[lastToken]) {
+      region = REGIONS[lastToken];
+      mainsRaw = rest.slice(0, -1).join("-");
+    } else {
+      mainsRaw = rest.join("-");
+    }
+  } else {
+    mainsRaw = rest.join("-");
+  }
+
+  const mains = parseTsbMains(mainsRaw);
+
+  const tierScore = (TSB_TIER_RANK[tier] || 1) * 100;
+  const subScore = (TSB_SUB_RANK[sub] || 1) * 25;
+  const mainScore = mains.points * 10;
+  const total = tierScore + subScore + mainScore + elo;
+
+  return {
+    mode: "tsb",
+    ign: roblox,
+    discord,
+    robloxId,
+    region,
+    tier: TSB_TIER_RANK[tier] ? tier : "LT5",
+    sub: TSB_SUB_RANK[sub] ? sub : "L",
+    elo,
+    mains,
+    retired: false,
+    total,
+  };
+}
+
+function parseDatabaseText(rawText, mode) {
+  return rawText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => (mode === "tsb" ? parseTsbLine(line) : parseMcLine(line)))
+    .filter((entry) => entry && entry.ign);
+}
+
+async function fetchDbFile(rawPath) {
+  const encoded = rawPath.split("/").map(encodeURIComponent).join("/");
+  const res = await fetch(`${encoded}?t=${Date.now()}`, { cache: "no-store" });
+  if (!res.ok) return null;
+  return await res.text();
+}
+
+async function loadDatabase(forceRender = false) {
+  if (isLoading) return;
+  isLoading = true;
+
+  if (location.protocol === "file:") {
+    isLoading = false;
+    render();
+    return;
+  }
+
+  let changed = forceRender;
+
+  for (const [key, rawPath] of Object.entries(DB_PATHS)) {
+    try {
+      const text = await fetchDbFile(rawPath);
+      if (text === null) {
+        if (lastSnapshots[key] !== "__MISSING__") {
+          lastSnapshots[key] = "__MISSING__";
+          players[key] = [];
+          changed = true;
+        }
+        continue;
+      }
+
+      if (text !== lastSnapshots[key]) {
+        lastSnapshots[key] = text;
+        players[key] = parseDatabaseText(text, key);
+        changed = true;
+      }
+    } catch {
+      if (lastSnapshots[key] !== "__ERROR__") {
+        lastSnapshots[key] = "__ERROR__";
+        players[key] = [];
+        changed = true;
+      }
+    }
+  }
+
+  isLoading = false;
+  if (changed) render();
+}
+
+function renderKits() {
+  const bar = document.getElementById("kitBar");
+  if (!bar) return;
+
+  if (game === "tsb") {
+    bar.style.display = "none";
+    return;
+  }
+
+  bar.style.display = "flex";
+  const tabs = [{ key: "overall", label: "Overall", emoji: "🏆" }, ...KITS];
+  bar.innerHTML = tabs
+    .map(
+      (t) => `
+        <button class="kit-tab ${kit === t.key ? "active" : ""}" data-kit="${t.key}" title="${t.label}">
+          ${kitIconHtml(t)}
+          <span>${t.label}</span>
+        </button>
+      `
+    )
+    .join("");
+
+  bar.querySelectorAll(".kit-tab").forEach((btn) => {
+    btn.onclick = () => {
+      kit = btn.dataset.kit;
+      render();
+    };
+  });
+}
+
+let shownView = "";
+let enterTimer = 0;
+
+function playEnter() {
+  const view = `${game}:${kit}`;
+  const main = document.querySelector(".container");
+  if (!main || view === shownView) return;
+  shownView = view;
+  clearTimeout(enterTimer);
+  main.classList.add("enter");
+  enterTimer = setTimeout(() => main.classList.remove("enter"), 1600);
+}
+
+function renderTsbBoard(filtered) {
+  const tsbWrap = document.getElementById("tsbWrap");
+  const viewTitle = document.getElementById("viewTitle");
+  viewTitle.textContent = "TSB Rankings";
+  tsbWrap.style.display = "flex";
+
+  const list = [...filtered].sort((a, b) => b.total - a.total);
+
+  if (!list.length) {
+    tsbWrap.innerHTML = `<div class="empty-state">No TSB players found. Add entries to <code>data/db tsb.txt</code>.</div>`;
+    return;
+  }
+
+  const headers = `
+    <div class="tsb-headers">
+      <div>#</div>
+      <div>Player</div>
+      <div style="text-align:center;">Region</div>
+      <div>Tier / Level</div>
+      <div>Elo</div>
+      <div style="text-align:right;">Mains</div>
+    </div>
+  `;
+
+  const body = list
+    .map((p, idx) => {
+      const rankClass = idx === 0 ? "rank-1" : idx === 1 ? "rank-2" : idx === 2 ? "rank-3" : "";
+      const subLabel = TSB_SUB_LABEL[p.sub] || "LOW";
+      const initials = p.ign.slice(0, 2).toUpperCase();
+      const cached = p.robloxId
+        ? robloxCache.get(`id:${p.robloxId}`)
+        : robloxCache.get(`user:${p.ign.toLowerCase()}`);
+      const hasAvatar = cached && cached.avatarUrl && cached.avatarUrl !== "assets/cookie-tiers-logo.webp";
+
+      const mainHtml = p.mains.isAll
+        ? `<span class="main-pill all">ALL (${p.mains.points}/${TSB_CHARACTERS.length})</span>`
+        : p.mains.isNone
+          ? `<span class="main-pill none">NAN (0)</span>`
+          : p.mains.chars
+              .map((c) => `<span class="main-pill" title="${c.name}">${c.name}</span>`)
+              .join("");
+
+      return `
+        <div class="tsb-row ${rankClass}" data-ign="${encodeURIComponent(p.ign)}" data-rank="${idx + 1}">
+          <div class="pos">${idx + 1}.</div>
+          <div class="player-cell">
+            <div class="tsb-avatar" style="overflow:hidden; position:relative;">
+              <img
+                class="tsb-avatar-img"
+                data-roblox="${encodeURIComponent(p.ign)}"
+                src="${hasAvatar ? cached.avatarUrl : ""}"
+                alt="${p.ign}"
+                style="width:100%; height:100%; object-fit:cover; display:${hasAvatar ? "block" : "none"};"
+              />
+              <span style="display:${hasAvatar ? "none" : "grid"}; place-items:center; width:100%; height:100%;">${initials}</span>
+            </div>
+            <div>
+              <div class="player-name">${p.ign}</div>
+              <div class="player-sub">${p.discord ? `@${p.discord}` : "TSB Player"}</div>
+            </div>
+          </div>
+          ${regionBadge(p.region)}
+          <div class="tsb-rank-badge">
+            <span>${p.tier}</span>
+            <span class="sub-pill sub-${p.sub.toLowerCase()}">${subLabel}</span>
+          </div>
+          <div class="tsb-elo-wrap">
+            <div class="tsb-elo-text">${p.elo} / 100 Elo</div>
+            <div class="tsb-elo-bar"><div class="tsb-elo-fill" data-elo="${p.elo}" style="width:0%;"></div></div>
+          </div>
+          <div class="main-pills">${mainHtml}</div>
+        </div>
+      `;
+    })
+    .join("");
+
+  tsbWrap.innerHTML = headers + body;
+
+  tsbWrap.querySelectorAll(".tsb-row").forEach((el) => {
+    el.onclick = () => {
+      const ign = decodeURIComponent(el.dataset.ign || "");
+      const rank = Number(el.dataset.rank || 1);
+      const found = list.find((p) => p.ign === ign);
+      if (found) openProfile(found, rank);
+    };
+  });
+
+  animateEloBars();
+  hydrateTsbAvatars(list);
+}
+
+function render() {
+  renderKits();
+  playEnter();
+
+  const searchInput = document.getElementById("search");
+  const rowsEl = document.getElementById("rows");
+  const overallWrap = document.getElementById("overallWrap");
+  const tierGridWrap = document.getElementById("tierGridWrap");
+  const tsbWrap = document.getElementById("tsbWrap");
+  const rankLegend = document.getElementById("rankLegend");
+  const countEl = document.getElementById("countText");
+  const viewTitle = document.getElementById("viewTitle");
+
+  const q = normalizeName((searchInput?.value || "").trim());
+  const source = players[game] || [];
+
+  const filtered = source.filter(
+    (p) => !q || nameMatches(p.ign, q) || nameMatches(p.discord, q)
+  );
+
+  if (countEl) countEl.textContent = `${filtered.length} players`;
+
+  if (game === "tsb") {
+    overallWrap.style.display = "none";
+    tierGridWrap.style.display = "none";
+    if (rankLegend) rankLegend.style.display = "none";
+    renderTsbBoard(filtered);
+    return;
+  }
+
+  tsbWrap.style.display = "none";
+  if (rankLegend) rankLegend.style.display = "block";
+
+  const sortedAll = [...source].sort((a, b) => b.total - a.total);
+
+  if (kit === "overall") {
+    viewTitle.textContent = "Overall Rankings";
+    overallWrap.style.display = "block";
+    tierGridWrap.style.display = "none";
+
+    const list = [...filtered].sort((a, b) => b.total - a.total);
+
+    if (!list.length) {
+      rowsEl.innerHTML = `<div class="empty-state">No players found. Add entries to <code>data/db mc.txt</code>.</div>`;
+      return;
+    }
+
+    rowsEl.innerHTML = list
+      .map((p, idx) => {
+        const overallRank = sortedAll.findIndex((x) => x.ign === p.ign) + 1;
+        const rankClass = idx === 0 ? "rank-1" : idx === 1 ? "rank-2" : idx === 2 ? "rank-3" : "";
+        const avatarBody = `https://mc-heads.net/body/${encodeURIComponent(p.ign)}/right`;
+        const retiredTag = p.retired ? `<span class="retired-pill">Retired</span>` : "";
+        const tierChips = KITS.map((k) => cookieBadge(k, p.ranks[k.key])).join("");
+
+        return `
+          <div class="row ${rankClass}" data-ign="${encodeURIComponent(p.ign)}" data-rank="${overallRank}">
+            <div class="pos">${idx + 1}.</div>
+            <div class="player-cell">
+              <img class="body-skin" src="${avatarBody}" alt="${p.ign}" onerror="this.style.visibility='hidden'" />
+              <div>
+                <div class="name-line">
+                  <span class="player-name">${p.ign}</span>
+                  ${retiredTag}
+                </div>
+                <div class="player-sub">${combatTitle(p.total)} (${p.total} cookies)</div>
+              </div>
+            </div>
+            ${regionBadge(p.region)}
+            <div class="tiers-strip">${tierChips}</div>
+          </div>
+        `;
+      })
+      .join("");
+
+    rowsEl.querySelectorAll(".row").forEach((el) => {
+      el.onclick = () => {
+        const ign = decodeURIComponent(el.dataset.ign || "");
+        const rank = Number(el.dataset.rank || 1);
+        const found = source.find((p) => p.ign === ign);
+        if (found) openProfile(found, rank);
+      };
+    });
+  } else {
+    const activeKit = KITS.find((k) => k.key === kit);
+    viewTitle.textContent = activeKit ? `${activeKit.label} Rankings` : "Rankings";
+    overallWrap.style.display = "none";
+    tierGridWrap.style.display = "grid";
+
+    const tiers = [1, 2, 3, 4, 5];
+    tierGridWrap.innerHTML = tiers
+      .map((tierNum) => {
+        const trophy = tierNum <= 3 ? "🏆" : "";
+        const group = filtered
+          .map((p) => ({ player: p, info: codeToTier(p.ranks[kit].code), pts: p.scores[kit] || 0 }))
+          .filter((item) => item.info.tier === tierNum)
+          .sort((a, b) => b.pts - a.pts);
+
+        const bodyHtml = group.length
+          ? group
+              .map((item) => {
+                const p = item.player;
+                const avatarHead = `https://mc-heads.net/avatar/${encodeURIComponent(p.ign)}/40`;
+                const chevron = item.info.high ? "«" : "‹";
+                const overallRank = sortedAll.findIndex((x) => x.ign === p.ign) + 1;
+                const isRetired = p.retired || p.ranks[kit].retired;
+                const retiredTag = isRetired ? `<span class="retired-pill">R</span>` : "";
+
+                return `
+                  <div class="tier-item ${item.info.cls} ${isRetired ? "is-retired" : ""}" data-ign="${encodeURIComponent(p.ign)}" data-rank="${overallRank}">
+                    <img class="tier-head" src="${avatarHead}" alt="${p.ign}" />
+                    <div class="tier-info">
+                      <span class="tier-name">${p.ign}</span>
+                      ${retiredTag}
+                    </div>
+                    <span class="tier-chevron" style="transform: rotate(90deg); display:inline-block;">${chevron}</span>
+                  </div>
+                `;
+              })
+              .join("")
+          : `<div class="tier-empty">Empty</div>`;
+
+        return `
+          <div class="tier-col t${tierNum}">
+            <div class="tier-col-header">${trophy ? `<span>${trophy}</span>` : ""}<span>${RANK_NAMES[tierNum]}</span></div>
+            <div class="tier-list">${bodyHtml}</div>
+          </div>
+        `;
+      })
+      .join("");
+
+    tierGridWrap.querySelectorAll(".tier-item").forEach((el) => {
+      el.onclick = () => {
+        const ign = decodeURIComponent(el.dataset.ign || "");
+        const rank = Number(el.dataset.rank || 1);
+        const found = source.find((p) => p.ign === ign);
+        if (found) openProfile(found, rank);
+      };
+    });
+  }
+}
+
+function openProfile(p, rank) {
+  const avatarEl = document.getElementById("mAvatar");
+  const profileBtn = document.getElementById("mNameMC");
+  const extraSection = document.getElementById("mExtraSection");
+  const tiersSection = document.getElementById("mTiers").previousElementSibling;
+  const tiersBox = document.getElementById("mTiers");
+
+  document.getElementById("mName").textContent = p.ign;
+  document.getElementById("mDiscord").textContent = p.discord
+    ? `@${p.discord} · ${p.region || "GLB"}`
+    : (p.region || "GLB");
+  document.getElementById("mRetired").style.display = p.retired ? "inline-flex" : "none";
+  document.getElementById("mRank").textContent = `${rank}.`;
+
+  if (p.mode === "tsb") {
+    const cached = p.robloxId
+      ? robloxCache.get(`id:${p.robloxId}`)
+      : robloxCache.get(`user:${p.ign.toLowerCase()}`);
+
+    avatarEl.src = cached?.avatarUrl || "assets/cookie-tiers-logo.webp";
+    profileBtn.style.display = "inline-flex";
+    profileBtn.textContent = "Roblox ↗";
+    profileBtn.href =
+      cached?.profileUrl ||
+      (p.robloxId
+        ? `https://www.roblox.com/users/${encodeURIComponent(p.robloxId)}/profile`
+        : `https://www.roblox.com/search/users?keyword=${encodeURIComponent(p.ign)}`);
+
+    if (!cached) {
+      fetchRobloxProfile(p).then((info) => {
+        if (document.getElementById("mName").textContent === p.ign && info) {
+          avatarEl.src = info.avatarUrl;
+          profileBtn.href = info.profileUrl;
+        }
+      });
+    }
+
+    document.getElementById("mTitle").textContent = `${p.tier} · ${TSB_SUB_LABEL[p.sub] || "LOW"}`;
+    document.getElementById("mOverall").textContent = `⚡ TSB RANK (${p.elo} Elo · +${p.mains.points} Mains)`;
+
+    const mainsText = p.mains.isAll
+      ? `All Characters (${TSB_CHARACTERS.length}/${TSB_CHARACTERS.length})`
+      : p.mains.isNone
+        ? "None (NAN)"
+        : p.mains.chars.map((c) => c.name).join(", ");
+
+    extraSection.style.display = "block";
+    document.getElementById("mTsbDetails").innerHTML = `
+      <div class="modal-tsb-row"><span>Tier & Sub-level</span><strong>${p.tier} (${TSB_SUB_LABEL[p.sub]})</strong></div>
+      <div class="modal-tsb-row"><span>Region</span><strong>${p.region || "GLB"}</strong></div>
+      <div class="modal-tsb-row"><span>Elo Rating</span><strong>${p.elo} / 100</strong></div>
+      <div class="modal-tsb-row"><span>Main Score</span><strong>+${p.mains.points}</strong></div>
+      <div class="modal-tsb-row"><span>Mains</span><strong>${mainsText}</strong></div>
+    `;
+    tiersSection.style.display = "none";
+    tiersBox.style.display = "none";
+  } else {
+    avatarEl.src = `https://mc-heads.net/avatar/${encodeURIComponent(p.ign)}/160`;
+    profileBtn.style.display = "inline-flex";
+    profileBtn.textContent = "NameMC ↗";
+    profileBtn.href = `https://namemc.com/profile/${encodeURIComponent(p.ign)}`;
+    document.getElementById("mTitle").textContent = combatTitle(p.total);
+    document.getElementById("mOverall").textContent = `🏆 OVERALL (${p.total} cookies)`;
+    extraSection.style.display = "none";
+    tiersSection.style.display = "block";
+    tiersBox.style.display = "flex";
+    tiersBox.innerHTML = KITS.map((k) => cookieBadge(k, p.ranks[k.key])).join("");
+  }
+
+  document.getElementById("backdrop").style.display = "flex";
+}
+
+function initEvents() {
+  const backdrop = document.getElementById("backdrop");
+  const closeBtn = document.getElementById("closeModal");
+  const searchInput = document.getElementById("search");
+
+  if (closeBtn && backdrop) closeBtn.onclick = () => (backdrop.style.display = "none");
+  if (backdrop) {
+    backdrop.onclick = (e) => {
+      if (e.target.id === "backdrop") e.currentTarget.style.display = "none";
+    };
+  }
+  if (searchInput) searchInput.oninput = render;
+
+  document.querySelectorAll(".mode-btn").forEach((btn) => {
+    btn.onclick = () => {
+      document.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      game = btn.dataset.game;
+      kit = "overall";
+      shownView = "";
+      render();
+    };
+  });
+
+  setInterval(() => {
+    if (document.visibilityState === "visible") loadDatabase(false);
+  }, AUTO_REFRESH_MS);
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") loadDatabase(false);
+  });
+}
+
+initEvents();
+loadDatabase(true);
