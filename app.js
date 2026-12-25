@@ -163,6 +163,22 @@ function animateEloBars() {
   });
 }
 
+function animateCounter(el, target, duration = 600, suffix = "") {
+  if (!el) return;
+  const start = 0;
+  const end = Number(target) || 0;
+  const startTime = performance.now();
+
+  function step(now) {
+    const progress = Math.min(1, (now - startTime) / duration);
+    const eased = 1 - Math.pow(1 - progress, 3);
+    const value = Math.round(start + (end - start) * eased);
+    el.textContent = `${value}${suffix}`;
+    if (progress < 1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
 const CODE_POINTS = { H5: 60, L5: 45, H4: 30, L4: 20, H3: 10, L3: 6, H2: 4, L2: 3, H1: 2, L1: 1 };
 
 const REGIONS = {
@@ -234,7 +250,7 @@ const CHIP_SPOTS = {
   5: [[22, 23]],
 };
 
-function cookieBadge(kitInfo, entry) {
+function cookieBadge(kitInfo, entry, index = 0) {
   const t = codeToTier(entry.code);
   const id = `bite${++cookieId}`;
   const bitten = t.tier && !t.high;
@@ -248,7 +264,7 @@ function cookieBadge(kitInfo, entry) {
     ? `${entry.retired ? "Retired " : ""}${t.high ? "" : "Bitten "}${RANK_NAMES[t.tier]} (${entry.code})`
     : "Unranked";
   const tag = entry.retired ? `<b class="r-tag">R</b>` : "";
-  return `<div class="cookie t${t.tier} ${entry.retired ? "is-old" : ""}" title="${kitInfo.label}: ${name}">
+  return `<div class="cookie t${t.tier} ${entry.retired ? "is-old" : ""}" style="--i:${index};" title="${kitInfo.label}: ${name}">
     <div class="cookie-face"><svg viewBox="0 0 44 44" role="img" aria-label="${name}">${bite}<g ${bitten ? `mask="url(#${id})"` : ""}><path d="${COOKIE_EDGE}"/>${t.tier ? `<circle class="crust" cx="22" cy="22" r="16"/>` : ""}${chips}</g></svg>${tag}</div>
     ${kitIconHtml(kitInfo, "cookie-kit-icon")}</div>`;
 }
@@ -384,7 +400,6 @@ function parseTsbLine(line) {
 }
 
 function compareTsbPlayers(a, b) {
-  // Strict hierarchy: Tier -> Sub-level -> Elo -> Mains -> IGN
   const tierDiff = (TSB_TIER_RANK[b.tier] || 0) - (TSB_TIER_RANK[a.tier] || 0);
   if (tierDiff !== 0) return tierDiff;
 
@@ -476,6 +491,7 @@ function renderKits() {
   bar.querySelectorAll(".kit-tab").forEach((btn) => {
     btn.onclick = () => {
       kit = btn.dataset.kit;
+      shownView = "";
       render();
     };
   });
@@ -490,8 +506,10 @@ function playEnter() {
   if (!main || view === shownView) return;
   shownView = view;
   clearTimeout(enterTimer);
+  main.classList.remove("enter");
+  void main.offsetWidth;
   main.classList.add("enter");
-  enterTimer = setTimeout(() => main.classList.remove("enter"), 1600);
+  enterTimer = setTimeout(() => main.classList.remove("enter"), 1800);
 }
 
 function renderTsbBoard(filtered) {
@@ -538,7 +556,7 @@ function renderTsbBoard(filtered) {
               .join("");
 
       return `
-        <div class="tsb-row ${rankClass}" data-ign="${encodeURIComponent(p.ign)}" data-rank="${idx + 1}">
+        <div class="tsb-row ${rankClass}" style="--i:${idx};" data-ign="${encodeURIComponent(p.ign)}" data-rank="${idx + 1}">
           <div class="pos">${idx + 1}.</div>
           <div class="player-cell">
             <div class="tsb-avatar" style="overflow:hidden; position:relative;">
@@ -643,10 +661,10 @@ function render() {
         const rankClass = idx === 0 ? "rank-1" : idx === 1 ? "rank-2" : idx === 2 ? "rank-3" : "";
         const avatarBody = `https://mc-heads.net/body/${encodeURIComponent(p.ign)}/right`;
         const retiredTag = p.retired ? `<span class="retired-pill">Retired</span>` : "";
-        const tierChips = KITS.map((k) => cookieBadge(k, p.ranks[k.key])).join("");
+        const tierChips = KITS.map((k, ki) => cookieBadge(k, p.ranks[k.key], ki)).join("");
 
         return `
-          <div class="row ${rankClass}" data-ign="${encodeURIComponent(p.ign)}" data-rank="${overallRank}">
+          <div class="row ${rankClass}" style="--i:${idx};" data-ign="${encodeURIComponent(p.ign)}" data-rank="${overallRank}">
             <div class="pos">${idx + 1}.</div>
             <div class="player-cell">
               <img class="body-skin" src="${avatarBody}" alt="${p.ign}" onerror="this.style.visibility='hidden'" />
@@ -681,7 +699,7 @@ function render() {
 
     const tiers = [1, 2, 3, 4, 5];
     tierGridWrap.innerHTML = tiers
-      .map((tierNum) => {
+      .map((tierNum, colIdx) => {
         const trophy = tierNum <= 3 ? "🏆" : "";
         const group = filtered
           .map((p) => ({ player: p, info: codeToTier(p.ranks[kit].code), pts: p.scores[kit] || 0 }))
@@ -690,7 +708,7 @@ function render() {
 
         const bodyHtml = group.length
           ? group
-              .map((item) => {
+              .map((item, itemIdx) => {
                 const p = item.player;
                 const avatarHead = `https://mc-heads.net/avatar/${encodeURIComponent(p.ign)}/40`;
                 const chevron = item.info.high ? "«" : "‹";
@@ -699,7 +717,7 @@ function render() {
                 const retiredTag = isRetired ? `<span class="retired-pill">R</span>` : "";
 
                 return `
-                  <div class="tier-item ${item.info.cls} ${isRetired ? "is-retired" : ""}" data-ign="${encodeURIComponent(p.ign)}" data-rank="${overallRank}">
+                  <div class="tier-item ${item.info.cls} ${isRetired ? "is-retired" : ""}" style="--i:${itemIdx};" data-ign="${encodeURIComponent(p.ign)}" data-rank="${overallRank}">
                     <img class="tier-head" src="${avatarHead}" alt="${p.ign}" />
                     <div class="tier-info">
                       <span class="tier-name">${p.ign}</span>
@@ -713,7 +731,7 @@ function render() {
           : `<div class="tier-empty">Empty</div>`;
 
         return `
-          <div class="tier-col t${tierNum}">
+          <div class="tier-col t${tierNum}" style="--i:${colIdx};">
             <div class="tier-col-header">${trophy ? `<span>${trophy}</span>` : ""}<span>${RANK_NAMES[tierNum]}</span></div>
             <div class="tier-list">${bodyHtml}</div>
           </div>
@@ -733,18 +751,21 @@ function render() {
 }
 
 function openProfile(p, rank) {
+  const backdrop = document.getElementById("backdrop");
   const avatarEl = document.getElementById("mAvatar");
   const profileBtn = document.getElementById("mNameMC");
   const extraSection = document.getElementById("mExtraSection");
   const tiersSection = document.getElementById("mTiers").previousElementSibling;
   const tiersBox = document.getElementById("mTiers");
+  const rankEl = document.getElementById("mRank");
+  const overallEl = document.getElementById("mOverall");
 
   document.getElementById("mName").textContent = p.ign;
   document.getElementById("mDiscord").textContent = p.discord
     ? `@${p.discord} · ${p.region || "GLB"}`
     : (p.region || "GLB");
   document.getElementById("mRetired").style.display = p.retired ? "inline-flex" : "none";
-  document.getElementById("mRank").textContent = `${rank}.`;
+  animateCounter(rankEl, rank, 450, ".");
 
   if (p.mode === "tsb") {
     const cached = p.robloxId
@@ -770,7 +791,7 @@ function openProfile(p, rank) {
     }
 
     document.getElementById("mTitle").textContent = `${p.tier} · ${TSB_SUB_LABEL[p.sub] || "LOW"}`;
-    document.getElementById("mOverall").textContent = `⚡ TSB RANK (${p.elo} Elo · +${p.mains.points} Mains)`;
+    overallEl.textContent = `⚡ TSB RANK (${p.elo} Elo · +${p.mains.points} Mains)`;
 
     const mainsText = p.mains.isAll
       ? `All Characters (${TSB_CHARACTERS.length}/${TSB_CHARACTERS.length})`
@@ -794,14 +815,21 @@ function openProfile(p, rank) {
     profileBtn.textContent = "NameMC ↗";
     profileBtn.href = `https://namemc.com/profile/${encodeURIComponent(p.ign)}`;
     document.getElementById("mTitle").textContent = combatTitle(p.total);
-    document.getElementById("mOverall").textContent = `🏆 OVERALL (${p.total} cookies)`;
+    overallEl.innerHTML = `🏆 OVERALL (<span id="mScoreNum">0</span> cookies)`;
+    animateCounter(document.getElementById("mScoreNum"), p.total, 650, "");
     extraSection.style.display = "none";
     tiersSection.style.display = "block";
     tiersBox.style.display = "flex";
-    tiersBox.innerHTML = KITS.map((k) => cookieBadge(k, p.ranks[k.key])).join("");
+    tiersBox.innerHTML = KITS.map((k, i) => cookieBadge(k, p.ranks[k.key], i)).join("");
+    tiersBox.querySelectorAll(".cookie").forEach((c, i) => c.style.setProperty("--ci", i));
   }
 
-  document.getElementById("backdrop").style.display = "flex";
+  backdrop.classList.add("open");
+}
+
+function closeProfile() {
+  const backdrop = document.getElementById("backdrop");
+  if (backdrop) backdrop.classList.remove("open");
 }
 
 function initEvents() {
@@ -809,12 +837,25 @@ function initEvents() {
   const closeBtn = document.getElementById("closeModal");
   const searchInput = document.getElementById("search");
 
-  if (closeBtn && backdrop) closeBtn.onclick = () => (backdrop.style.display = "none");
+  if (closeBtn) closeBtn.onclick = closeProfile;
   if (backdrop) {
     backdrop.onclick = (e) => {
-      if (e.target.id === "backdrop") e.currentTarget.style.display = "none";
+      if (e.target.id === "backdrop") closeProfile();
     };
   }
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeProfile();
+  });
+
+  window.addEventListener(
+    "scroll",
+    () => {
+      const topbar = document.querySelector(".topbar");
+      if (topbar) topbar.classList.toggle("scrolled", window.scrollY > 12);
+    },
+    { passive: true }
+  );
+
   if (searchInput) searchInput.oninput = render;
 
   document.querySelectorAll(".mode-btn").forEach((btn) => {
