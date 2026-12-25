@@ -25,7 +25,10 @@
           <button class="mode-btn" data-game="tsb">TSB</button>
         </div>
       </div>
-      <input id="search" class="search" type="text" placeholder="Search player or Discord..." />
+      <div class="nav-actions">
+        <input id="search" class="search" type="text" placeholder="Search player..." />
+        <button id="faqBtn" class="faq-btn" type="button">FAQ</button>
+      </div>
     </div>
   </header>
 
@@ -82,6 +85,49 @@
 
       <div class="section-label">Tiers</div>
       <div id="mTiers" class="modal-tiers"></div>
+    </div>
+  </div>
+
+  <div id="faqBackdrop" class="backdrop">
+    <div class="modal faq-modal">
+      <button id="closeFaq" class="close-x" aria-label="Close">×</button>
+      <h2 class="faq-title">Frequently Asked Questions</h2>
+      <details class="faq-item">
+        <summary>What is Cookie Tiers?</summary>
+        <p>Cookie Tiers is a ranking site for Minecraft PvP and The Strongest Battlegrounds (TSB) players. Every ranked player appears on a leaderboard with their region and tiers.</p>
+      </details>
+      <details class="faq-item">
+        <summary>How do the Minecraft tier lists work?</summary>
+        <p>Each kit has its own tier list with five ranks, from highest to lowest: <b>Golden</b> (5 chips), <b>Choco</b> (4), <b>Baked</b> (3), <b>Dough</b> (2) and <b>Crumb</b> (1). Each rank has two halves: a whole cookie is the higher half and a bitten cookie is the lower half. An empty circle means unranked.</p>
+      </details>
+      <details class="faq-item">
+        <summary>How are cookies (points) calculated?</summary>
+        <p>Your overall score is the total of your points from every kit (whole / bitten):<br>Golden 60 / 45, Choco 30 / 20, Baked 10 / 6, Dough 4 / 3, Crumb 2 / 1. The overall leaderboard is sorted by this total.</p>
+      </details>
+      <details class="faq-item">
+        <summary>What do the titles mean?</summary>
+        <p><b>Cookie Taster</b>: under 100 cookies. <b>Cookie Ace</b>: 100 or more. <b>Cookie Master</b>: 200 or more. <b>Cookie Grandmaster</b>: 300 or more.</p>
+      </details>
+      <details class="faq-item">
+        <summary>How does the TSB ranking work?</summary>
+        <p>Players are sorted by tier first (HT1 is the highest, LT5 the lowest), then by level (High, Mid, Low), then by Elo (0–100), and finally by the number of mains.</p>
+      </details>
+      <details class="faq-item">
+        <summary>What does “Retired” mean?</summary>
+        <p>The player, or one of their tiers, is marked as no longer active.</p>
+      </details>
+      <details class="faq-item">
+        <summary>Can anyone enter the tier testing?</summary>
+        <p>No. Tier entries are currently not open to the public. We may consider opening them in the future.</p>
+      </details>
+      <details class="faq-item">
+        <summary>How often is the leaderboard updated?</summary>
+        <p>The site checks for new data automatically about every 15 seconds while the page is open, so you don’t need to refresh.</p>
+      </details>
+      <details class="faq-item">
+        <summary>When are TSB character rankings coming?</summary>
+        <p>There is no date yet. It will be announced in the <b>#announcements</b> channel of our Discord server.</p>
+      </details>
     </div>
   </div>
 

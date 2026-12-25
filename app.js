@@ -60,12 +60,54 @@ async function fetchDbFile(rawPath) {
 }
 
 const AUTO_REFRESH_MS = 15000;
+const CACHE_KEY_PREFIX = "cookietiers_db_v1_";
 
 let game = "mc";
 let kit = "overall";
 let players = { mc: [], tsb: [] };
 let lastSnapshots = { mc: "", tsb: "" };
 let isLoading = false;
+let isInitialLoading = { mc: true, tsb: true };
+
+function readCachedDb(mode) {
+  try {
+    const raw = localStorage.getItem(`${CACHE_KEY_PREFIX}${mode}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed?.players)) return null;
+    return {
+      text: typeof parsed.text === "string" ? parsed.text : "",
+      players: parsed.players,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedDb(mode, text, list) {
+  try {
+    localStorage.setItem(
+      `${CACHE_KEY_PREFIX}${mode}`,
+      JSON.stringify({ text, players: list, savedAt: Date.now() })
+    );
+  } catch {
+    // Depolama kotası veya gizli mod hatalarını yok say
+  }
+}
+
+function hydrateInitialCache() {
+  let hasAny = false;
+  for (const mode of ["mc", "tsb"]) {
+    const cached = readCachedDb(mode);
+    if (cached && cached.players.length) {
+      players[mode] = cached.players;
+      lastSnapshots[mode] = cached.text;
+      isInitialLoading[mode] = false;
+      hasAny = true;
+    }
+  }
+  if (hasAny) render();
+}
 
 const robloxCache = new Map();
 
@@ -429,6 +471,7 @@ async function loadDatabase(forceRender = false) {
   isLoading = true;
 
   if (location.protocol === "file:") {
+    isInitialLoading = { mc: false, tsb: false };
     isLoading = false;
     render();
     return;
@@ -440,6 +483,7 @@ async function loadDatabase(forceRender = false) {
     try {
       const text = await fetchDbFile(rawPath);
       if (text === null) {
+        isInitialLoading[key] = false;
         if (lastSnapshots[key] !== "__MISSING__") {
           lastSnapshots[key] = "__MISSING__";
           players[key] = [];
@@ -451,9 +495,12 @@ async function loadDatabase(forceRender = false) {
       if (text !== lastSnapshots[key]) {
         lastSnapshots[key] = text;
         players[key] = parseDatabaseText(text, key);
+        writeCachedDb(key, text, players[key]);
         changed = true;
       }
+      isInitialLoading[key] = false;
     } catch {
+      isInitialLoading[key] = false;
       if (lastSnapshots[key] !== "__ERROR__") {
         lastSnapshots[key] = "__ERROR__";
         players[key] = [];
@@ -466,21 +513,33 @@ async function loadDatabase(forceRender = false) {
   if (changed) render();
 }
 
+function renderSkeletonRows(container, count = 6) {
+  container.innerHTML = Array.from({ length: count }, () => `<div class="skeleton-row"></div>`).join("");
+}
+
 function renderKits() {
   const bar = document.getElementById("kitBar");
   if (!bar) return;
 
-  if (game === "tsb") {
-    bar.style.display = "none";
+  bar.style.display = "flex";
+
+  // Sekmeler bir kez oluşturulur; yeniden oluşturulursa animasyon baştan oynar
+  if (bar.dataset.game === game && bar.children.length) {
+    bar.querySelectorAll(".kit-tab").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.kit === kit);
+    });
     return;
   }
 
-  bar.style.display = "flex";
-  const tabs = [{ key: "overall", label: "Overall", emoji: "🏆" }, ...KITS];
+  bar.dataset.game = game;
+  const overall = { key: "overall", label: "Overall", emoji: "🏆" };
+  const tabs = game === "tsb"
+    ? [overall, { key: "characters", label: "Characters", emoji: "🥊" }]
+    : [overall, ...KITS];
   bar.innerHTML = tabs
     .map(
-      (t) => `
-        <button class="kit-tab ${kit === t.key ? "active" : ""}" data-kit="${t.key}" title="${t.label}">
+      (t, i) => `
+        <button class="kit-tab ${kit === t.key ? "active" : ""}" data-kit="${t.key}" title="${t.label}" style="--i:${i};">
           ${kitIconHtml(t)}
           <span>${t.label}</span>
         </button>
@@ -500,10 +559,16 @@ function renderKits() {
 let shownView = "";
 let enterTimer = 0;
 
-function playEnter() {
+let animatedOnce = { mc: false, tsb: false };
+
+function playEnter(force = false) {
   const view = `${game}:${kit}`;
   const main = document.querySelector(".container");
-  if (!main || view === shownView) return;
+  if (!main) return;
+  if (!force && view === shownView) {
+    main.classList.remove("enter"); // veri yenilenince animasyon tekrar oynamasın
+    return;
+  }
   shownView = view;
   clearTimeout(enterTimer);
   main.classList.remove("enter");
@@ -512,11 +577,17 @@ function playEnter() {
   enterTimer = setTimeout(() => main.classList.remove("enter"), 1800);
 }
 
+
 function renderTsbBoard(filtered) {
   const tsbWrap = document.getElementById("tsbWrap");
   const viewTitle = document.getElementById("viewTitle");
   viewTitle.textContent = "TSB Rankings";
   tsbWrap.style.display = "flex";
+
+  if (isInitialLoading.tsb && !filtered.length) {
+    renderSkeletonRows(tsbWrap, 6);
+    return;
+  }
 
   const list = [...filtered].sort(compareTsbPlayers);
 
@@ -556,7 +627,7 @@ function renderTsbBoard(filtered) {
               .join("");
 
       return `
-        <div class="tsb-row ${rankClass}" style="--i:${idx};" data-ign="${encodeURIComponent(p.ign)}" data-rank="${idx + 1}">
+        <div class="tsb-row ${rankClass}" style="--i:${idx};" data-ign="${encodeURIComponent(p.ign)}" data-rank="${[...players.tsb].sort(compareTsbPlayers).findIndex((x) => x.ign === p.ign) + 1}">
           <div class="pos">${idx + 1}.</div>
           <div class="player-cell">
             <div class="tsb-avatar" style="overflow:hidden; position:relative;">
@@ -575,7 +646,7 @@ function renderTsbBoard(filtered) {
                 <span class="player-name">${p.ign}</span>
                 ${retiredTag}
               </div>
-              <div class="player-sub">${p.discord ? `@${p.discord}` : "TSB Player"}</div>
+              <div class="player-sub">TSB Player</div>
             </div>
           </div>
           ${regionBadge(p.region)}
@@ -608,6 +679,22 @@ function renderTsbBoard(filtered) {
   hydrateTsbAvatars(list);
 }
 
+function renderCharactersSoon() {
+  const tsbWrap = document.getElementById("tsbWrap");
+  document.getElementById("viewTitle").textContent = "Character Rankings";
+  document.getElementById("countText").textContent = "Coming soon";
+  tsbWrap.style.display = "flex";
+  tsbWrap.innerHTML = `
+    <div class="soon-box">
+      <div class="soon-icon">🥊</div>
+      <h2>Characters Are Coming Soon</h2>
+      <p>We are currently working on character rankings for The Strongest Battlegrounds. Soon you will be able to see who stands out with each character, from Saitama and Garou to Genos, Sonic, Metal Bat and many more.</p>
+      <p>We want every ranking to be fair and accurate, so we are taking the time to prepare this section properly before opening it. Until then, you can still check every player's tier, level, Elo and mains in the Overall tab.</p>
+      <p>When the characters are added, we will announce it in the <strong>#announcements</strong> channel of our Discord server. Keep an eye on it so you don't miss the release!</p>
+    </div>
+  `;
+}
+
 function render() {
   renderKits();
   playEnter();
@@ -625,16 +712,22 @@ function render() {
   const source = players[game] || [];
 
   const filtered = source.filter(
-    (p) => !q || nameMatches(p.ign, q) || nameMatches(p.discord, q)
+    (p) => !q || nameMatches(p.ign, q)
   );
 
-  if (countEl) countEl.textContent = `${filtered.length} players`;
+  if (countEl) {
+    countEl.textContent = isInitialLoading[game] && !filtered.length ? "Loading..." : `${filtered.length} players`;
+  }
 
   if (game === "tsb") {
     overallWrap.style.display = "none";
     tierGridWrap.style.display = "none";
     if (rankLegend) rankLegend.style.display = "none";
-    renderTsbBoard(filtered);
+    if (kit === "characters") {
+      renderCharactersSoon();
+    } else {
+      renderTsbBoard(filtered);
+    }
     return;
   }
 
@@ -647,6 +740,11 @@ function render() {
     viewTitle.textContent = "Overall Rankings";
     overallWrap.style.display = "block";
     tierGridWrap.style.display = "none";
+
+    if (isInitialLoading.mc && !q) {
+      renderSkeletonRows(rowsEl, 6);
+      return;
+    }
 
     const list = [...filtered].sort((a, b) => b.total - a.total);
 
@@ -696,6 +794,14 @@ function render() {
     viewTitle.textContent = activeKit ? `${activeKit.label} Rankings` : "Rankings";
     overallWrap.style.display = "none";
     tierGridWrap.style.display = "grid";
+
+    if (isInitialLoading.mc && !q) {
+      tierGridWrap.innerHTML = Array.from(
+        { length: 5 },
+        (_, i) => `<div class="tier-col t${i + 1}"><div class="tier-col-header">${RANK_NAMES[i + 1]}</div><div class="tier-list" style="padding:10px; gap:8px;">${Array.from({ length: 3 }, () => `<div class="skeleton-row" style="height:44px;"></div>`).join("")}</div></div>`
+      ).join("");
+      return;
+    }
 
     const tiers = [1, 2, 3, 4, 5];
     tierGridWrap.innerHTML = tiers
@@ -761,9 +867,12 @@ function openProfile(p, rank) {
   const overallEl = document.getElementById("mOverall");
 
   document.getElementById("mName").textContent = p.ign;
-  document.getElementById("mDiscord").textContent = p.discord
-    ? `@${p.discord} · ${p.region || "GLB"}`
-    : (p.region || "GLB");
+  document.getElementById("mDiscord").textContent = p.region || "GLB";
+
+  // İlk üç için altın / gümüş / bronz pencere görünümü
+  const modal = backdrop.querySelector(".modal");
+  modal.classList.remove("rank-1", "rank-2", "rank-3");
+  if (rank <= 3) modal.classList.add(`rank-${rank}`);
   document.getElementById("mRetired").style.display = p.retired ? "inline-flex" : "none";
   animateCounter(rankEl, rank, 450, ".");
 
@@ -824,15 +933,33 @@ function openProfile(p, rank) {
     tiersBox.querySelectorAll(".cookie").forEach((c, i) => c.style.setProperty("--ci", i));
   }
 
+  document.body.style.overflow = "hidden";
   backdrop.classList.add("open");
 }
 
 function closeProfile() {
   const backdrop = document.getElementById("backdrop");
   if (backdrop) backdrop.classList.remove("open");
+  document.body.style.overflow = "";
+}
+
+function setFaqOpen(open) {
+  document.getElementById("faqBackdrop")?.classList.toggle("open", open);
+  document.body.style.overflow = open ? "hidden" : "";
 }
 
 function initEvents() {
+  const faqBackdrop = document.getElementById("faqBackdrop");
+  const faqBtn = document.getElementById("faqBtn");
+  const faqClose = document.getElementById("closeFaq");
+  if (faqBtn) faqBtn.onclick = () => setFaqOpen(true);
+  if (faqClose) faqClose.onclick = () => setFaqOpen(false);
+  if (faqBackdrop) {
+    faqBackdrop.onclick = (e) => {
+      if (e.target === faqBackdrop) setFaqOpen(false);
+    };
+  }
+
   const backdrop = document.getElementById("backdrop");
   const closeBtn = document.getElementById("closeModal");
   const searchInput = document.getElementById("search");
@@ -844,7 +971,10 @@ function initEvents() {
     };
   }
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeProfile();
+    if (e.key === "Escape") {
+      closeProfile();
+      setFaqOpen(false);
+    }
   });
 
   window.addEventListener(
@@ -879,4 +1009,8 @@ function initEvents() {
 }
 
 initEvents();
-loadDatabase(true);
+hydrateInitialCache();
+if (!players.mc.length && !players.tsb.length) {
+  render();
+}
+loadDatabase(false);

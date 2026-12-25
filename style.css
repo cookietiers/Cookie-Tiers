@@ -565,6 +565,26 @@ body {
   font-size: 14px;
 }
 
+/* Skeleton Loading */
+.skeleton-row {
+  height: 70px;
+  border-radius: 14px;
+  border: 1px solid rgba(38, 50, 72, 0.7);
+  background: linear-gradient(
+    90deg,
+    rgba(19, 25, 36, 0.85) 25%,
+    rgba(30, 40, 58, 0.75) 50%,
+    rgba(19, 25, 36, 0.85) 75%
+  );
+  background-size: 220% 100%;
+  animation: skeleton-shimmer 1.25s ease-in-out infinite;
+}
+
+@keyframes skeleton-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
 /* Smooth Modal Overlay */
 .backdrop {
   position: fixed;
@@ -779,8 +799,14 @@ body {
 
 /* Keyframes & Staggered Entry */
 @keyframes rise {
-  from { opacity: 0; transform: translateY(18px) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from {
+    opacity: 0;
+    transform: translateY(-28px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 @keyframes pop {
   from { opacity: 0; transform: scale(0.35) rotate(-25deg); }
@@ -799,12 +825,18 @@ body {
   .enter .row,
   .enter .tsb-row,
   .enter .tier-col {
-    animation: rise 0.55s var(--ease-spring) backwards;
-    animation-delay: calc(var(--i, 0) * 45ms);
+    animation: rise 0.6s var(--ease-spring) backwards;
+    animation-delay: calc(var(--i, 0) * 65ms);
   }
   .enter .tier-item {
-    animation: rise 0.42s var(--ease-spring) backwards;
-    animation-delay: calc(var(--i, 0) * 35ms);
+    animation: rise 0.48s var(--ease-spring) backwards;
+    animation-delay: calc(var(--i, 0) * 45ms);
+  }
+  .enter .row.rank-1,
+  .enter .tsb-row.rank-1 {
+    animation:
+      rise 0.6s var(--ease-spring) backwards,
+      pulse-gold 3.6s ease-in-out calc(var(--i, 0) * 65ms + 0.6s) infinite;
   }
   .enter .row .cookie {
     animation: pop 0.45s var(--ease-bounce) backwards;
@@ -821,6 +853,7 @@ body {
 .cookie-kit-icon { font-size: 12px; line-height: 1; }
 .cookie-kit-icon.kit-svg { width: 15px; height: 15px; }
 
+/* Sade koyu scrollbar (oksuz, ince, arka planla uyumlu) */
 html {
   scrollbar-width: thin;
   scrollbar-color: rgba(126, 143, 168, 0.55) var(--bg);
@@ -854,3 +887,72 @@ html {
 ::-webkit-scrollbar-corner {
   background: var(--bg);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .enter .row,
+  .enter .tsb-row,
+  .enter .tier-col {
+    animation: rise 0.52s var(--ease-spring) both;
+    animation-delay: calc(var(--i, 0) * 40ms);
+  }
+  .enter .tier-item {
+    animation: rise 0.42s var(--ease-spring) both;
+    animation-delay: calc(var(--i, 0) * 35ms);
+  }
+  .enter .row .cookie {
+    animation: pop 0.42s var(--ease-bounce) both;
+    animation-delay: calc(var(--i, 0) * 24ms + 90ms);
+  }
+  .backdrop.open .modal .cookie {
+    animation: pop 0.42s var(--ease-bounce) both;
+    animation-delay: calc(var(--ci, 0) * 30ms + 120ms);
+  }
+  .cookie:hover svg { animation: wiggle 0.5s var(--ease-smooth); }
+}
+
+
+/* Kit sekmeleri: aşağıdan yukarı giriş */
+@media (prefers-reduced-motion: no-preference) {
+  .kit-tab {
+    animation: kit-rise 0.5s var(--ease-spring) backwards;
+    animation-delay: calc(var(--i, 0) * 45ms);
+  }
+}
+@keyframes kit-rise {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Profil penceresi: sıralamaya göre renk (4. ve sonrası nötr) */
+.modal { --rc: 126, 143, 168; --rc-solid: #cbd5e1; --rc-grad: linear-gradient(135deg, #5b6b85, #35425a); --rc-num: #fff; }
+.modal.rank-1 { --rc: 243, 184, 58; --rc-solid: var(--gold); --rc-grad: linear-gradient(135deg, #f6c445, #d48c1b); --rc-num: #14171f; }
+.modal.rank-2 { --rc: 203, 213, 225; --rc-solid: var(--silver); --rc-grad: linear-gradient(135deg, #e8eef6, #9aa9bd); --rc-num: #14171f; }
+.modal.rank-3 { --rc: 210, 137, 77; --rc-solid: var(--bronze); --rc-grad: linear-gradient(135deg, #e3a168, #a9612f); --rc-num: #14171f; }
+.modal { border-color: rgba(var(--rc), 0.45); background: linear-gradient(180deg, rgba(var(--rc), 0.13), transparent 42%), #121722; }
+.modal .avatar-ring { background: var(--rc-grad); box-shadow: 0 10px 26px rgba(var(--rc), 0.28); }
+.modal .combat-badge { color: var(--rc-solid); background: rgba(var(--rc), 0.14); border-color: rgba(var(--rc), 0.45); }
+.modal .pos-banner { border-color: rgba(var(--rc), 0.5); }
+.modal .pos-num { background: var(--rc-grad); color: var(--rc-num); }
+.modal .modal-tiers { border-color: rgba(var(--rc), 0.3); }
+
+/* TSB karakterler: yakında */
+.soon-box { padding: 40px 24px; text-align: center; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); }
+.soon-box h2 { margin: 8px 0 18px; font-size: 24px; color: var(--text); }
+.soon-box p { max-width: 640px; margin: 0 auto 14px; line-height: 1.7; color: var(--muted); }
+.soon-box strong { color: var(--gold); }
+.soon-icon { font-size: 44px; }
+@media (prefers-reduced-motion: no-preference) {
+  .enter .soon-box { animation: kit-rise 0.5s var(--ease-spring) backwards; }
+}
+
+/* FAQ */
+.nav-actions { display: flex; align-items: center; gap: 10px; max-width: 100%; }
+.nav-actions .search { min-width: 0; }
+.faq-btn { padding: 10px 18px; border-radius: 11px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font-size: 13px; font-weight: 800; cursor: pointer; }
+.faq-btn:hover { border-color: var(--accent); background: var(--panel-3); }
+.faq-modal { max-width: 620px; text-align: left; }
+.faq-title { margin: 4px 48px 20px 0; font-size: 22px; }
+.faq-item { margin-bottom: 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel-2); }
+.faq-item summary { padding: 13px 16px; cursor: pointer; font-weight: 800; font-size: 14px; }
+.faq-item[open] { border-color: var(--accent); }
+.faq-item p { margin: 0; padding: 0 16px 14px; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.faq-item b { color: var(--text); }
