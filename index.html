@@ -11,7 +11,7 @@
   <header class="topbar">
     <div class="nav">
       <div class="brand-group">
-        <a class="brand-link" href="#">
+        <a class="brand-link" href="#home" title="Home">
           <img
             class="brand-logo"
             src="assets/cookie-tiers-logo.webp"
@@ -21,8 +21,9 @@
           <span id="brandFallback" class="brand-fallback">🍪 COOKIE TIERS</span>
         </a>
         <div class="mode-switch">
-          <button class="mode-btn active" data-game="mc">Minecraft</button>
+          <button class="mode-btn" data-game="mc">Minecraft</button>
           <button class="mode-btn" data-game="tsb">TSB</button>
+          <button class="mode-btn" data-game="jjs">JJS</button>
         </div>
       </div>
       <div class="nav-actions">
@@ -33,7 +34,115 @@
   </header>
 
   <main class="container">
+    <div id="homeWrap" class="home" style="display:none;">
+      <div class="space" aria-hidden="true">
+        <div id="stars" class="stars"></div>
+        <i class="comet"></i><i class="comet"></i>
+        <div id="cookieStage" class="cookie-stage">
+          <div class="cookie-shade"></div>
+          <img id="homeCookie" class="home-cookie" src="assets/cookie.png" alt="" />
+          <div class="cookie-orbit"><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+      </div>
+      <i id="homeProgress" class="home-progress" aria-hidden="true"></i>
+      <h1 class="home-title">Cookie Tiers</h1>
+      <p class="home-lead">The home of our rankings for Minecraft PvP and The Strongest Battlegrounds. Pick a tier list to jump straight in, or scroll down and we will walk you through how everything works.</p>
+      <div class="home-cards">
+        <a class="home-card card-mc" href="#mc">
+          <span class="card-name">Minecraft</span>
+          <span class="card-text">PvP rankings across 13 kits.</span>
+          <span id="homeKits" class="card-icons"></span>
+        </a>
+        <a class="home-card card-tsb" href="#tsb">
+          <span class="card-name">TSB <em class="card-tag">Beta</em></span>
+          <span class="card-text">The Strongest Battlegrounds: tier, level, Elo and mains.</span>
+        </a>
+        <a class="home-card card-jjs" href="#jjs">
+          <span class="card-name">JJS <em class="card-tag">Soon</em></span>
+          <span class="card-text">Jujutsu Shenanigans. Opens if the community wants it.</span>
+        </a>
+      </div>
+      <dl class="home-stats">
+        <div><dt>Minecraft players</dt><dd id="statMc">—</dd></div>
+        <div><dt>TSB players</dt><dd id="statTsb">—</dd></div>
+        <div><dt>Minecraft kits</dt><dd>13</dd></div>
+        <div><dt>Cookie ranks</dt><dd>5</dd></div>
+      </dl>
+      <p class="home-hint">Scroll down to see how it works <span>↓</span></p>
+
+      <section id="story" class="story">
+        <div class="story-steps">
+          <article class="step">
+            <h2>What is Cookie Tiers?</h2>
+            <p>Cookie Tiers is a ranking site for Minecraft PvP and The Strongest Battlegrounds players. Every ranked player appears on a leaderboard with their region and tiers, so you can see at a glance where they stand.</p>
+            <p>Instead of plain letters and numbers, our Minecraft ranks are cookies. The better you are, the more chocolate chips your cookie has. Click any player on a leaderboard to open their profile and see their position and every one of their tiers in one place.</p>
+          </article>
+          <article class="step">
+            <h2>Every kit has its own list</h2>
+            <p>Being great with a sword does not mean being great with a mace. Each kit asks for something different, so each of the 13 kits has a separate tier list. A player can be at the top of one and still be climbing in another.</p>
+            <p>The overall list brings all of them together. Choose a kit below to see its rankings.</p>
+            <div id="homeKitGrid" class="home-kit-grid"></div>
+          </article>
+          <article class="step">
+            <h2>Ranks are cookies</h2>
+            <p>There are five ranks, from <b>Golden</b> at the top to <b>Crumb</b> at the bottom. Each rank has two halves: a whole cookie is the higher half and a bitten cookie is the lower half. An empty circle means the player is not ranked in that kit.</p>
+            <p>Every rank is also worth points. The first number is for a whole cookie, the second for a bitten one.</p>
+            <div id="homeRanks" class="home-ranks"></div>
+          </article>
+          <article class="step">
+            <h2>Collect cookies, earn a title</h2>
+            <p>Your overall score is the total of your points from every kit, and the overall leaderboard is sorted by it. Doing well in many kits counts just as much as being strong in your favourite one.</p>
+            <p>As your total grows, so does your title.</p>
+            <ol class="home-titles">
+              <li style="--w:25%"><b>Cookie Taster</b><span>under 100</span></li>
+              <li style="--w:50%"><b>Cookie Ace</b><span>100 or more</span></li>
+              <li style="--w:75%"><b>Cookie Master</b><span>200 or more</span></li>
+              <li style="--w:100%"><b>Cookie Grandmaster</b><span>300 or more</span></li>
+            </ol>
+          </article>
+          <article class="step">
+            <h2>TSB is in beta</h2>
+            <p>The Strongest Battlegrounds works a little differently. Players are sorted by tier first, then by level (High, Mid or Low), then by Elo from 0 to 100, and finally by their number of mains.</p>
+            <div class="home-tsb-tiers"><span>HT1</span><span>LT1</span><span>HT2</span><span>LT2</span><span>HT3</span><span>LT3</span><span>HT4</span><span>LT4</span><span>HT5</span><span>LT5</span></div>
+            <p>HT1 is the highest tier and LT5 is the lowest. Rankings for individual characters, such as Saitama, Garou and Genos, are coming later.</p>
+          </article>
+          <article id="homeTopStep" class="step" style="display:none;">
+            <h2>Top players right now</h2>
+            <p>These are the top three on the Minecraft and TSB leaderboards at this moment. Click a player to open their profile.</p>
+            <div id="homeTopMcGroup">
+              <h3 class="home-top-title">Minecraft</h3>
+              <div id="homeTop" class="home-top"></div>
+            </div>
+            <div id="homeTopTsbGroup">
+              <h3 class="home-top-title">TSB</h3>
+              <div id="homeTopTsb" class="home-top"></div>
+            </div>
+          </article>
+          <article class="step">
+            <h2>Stay up to date</h2>
+            <p>The leaderboards check for new data about every 15 seconds while the page is open, so you do not need to refresh. A player marked as retired, or with a retired tier, is no longer active there.</p>
+            <p>Tier testing is not open to the public right now, though we may consider opening it in the future. News, including TSB character rankings, is shared in the <b>#announcements</b> channel of our Discord server.</p>
+            <div class="home-actions">
+              <a href="#mc">Open Minecraft rankings</a>
+              <a href="#tsb">Open TSB rankings</a>
+              <button id="homeFaq" type="button">Read the FAQ</button>
+            </div>
+          </article>
+        </div>
+      </section>
+    </div>
+
     <div id="kitBar" class="kit-bar"></div>
+
+    <section id="jjsWrap" class="jjs-soon" style="display:none;">
+      <h1>JJS rankings are not open yet</h1>
+      <p>Right now, Cookie Tiers has rankings for Minecraft PvP and The Strongest Battlegrounds. We have not set a date for Jujutsu Shenanigans (JJS) yet.</p>
+      <p>Whether we add it <strong>depends on the community</strong>. A tier list only means something when there are players who want to be ranked and who care about the results. If enough of you want to see JJS here, we will make it.</p>
+      <p>We would also rather take our time than open a half-ready list. Every ranking should feel fair, so the players, the tiers and the way they are compared need to be thought through first.</p>
+      <h2>Want to see it happen?</h2>
+      <p>Tell us in our Discord server. Let us know that you would like a JJS tier list, and share any ideas you have about how players should be ranked.</p>
+      <p>If JJS rankings open, we will announce it in the <strong>#announcements</strong> channel. Until then, you can check out the Minecraft and TSB leaderboards using the buttons at the top.</p>
+    </section>
 
     <div class="board-meta">
       <span id="viewTitle" class="view-title">Overall Rankings</span>

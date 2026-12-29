@@ -62,7 +62,8 @@ async function fetchDbFile(rawPath) {
 const AUTO_REFRESH_MS = 15000;
 const CACHE_KEY_PREFIX = "cookietiers_db_v1_";
 
-let game = "mc";
+const GAMES = ["home", "mc", "tsb", "jjs"];
+let game = "home";
 let kit = "overall";
 let players = { mc: [], tsb: [] };
 let lastSnapshots = { mc: "", tsb: "" };
@@ -110,67 +111,160 @@ function hydrateInitialCache() {
 }
 
 const robloxCache = new Map();
+const ROBLOX_STORE_KEY = "cookietiers_roblox_v1";
+const ROBLOX_STORE_MS = 6 * 60 * 60 * 1000; // başarılı sonuçlar 6 saat saklanır
+const ROBLOX_RETRY_MS = 30000; // başarısız istek bu süreden sonra yeniden denenir
+const DEFAULT_AVATAR = "assets/cookie-tiers-logo.webp";
 
-function buildRobloxHeadshotUrl(robloxId) {
-  return `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${encodeURIComponent(robloxId)}&size=180x180&format=Png&isCircular=false`;
+const robloxPending = new Map();
+const robloxFailedAt = new Map();
+let robloxQueue = [];
+
+let robloxStore = {};
+try {
+  robloxStore = JSON.parse(localStorage.getItem(ROBLOX_STORE_KEY)) || {};
+  Object.entries(robloxStore).forEach(([key, item]) => {
+    if (Date.now() - item.savedAt < ROBLOX_STORE_MS) robloxCache.set(key, item.info);
+    else delete robloxStore[key];
+  });
+} catch {
+  robloxStore = {};
 }
 
-async function fetchRobloxProfile(player) {
-  const username = typeof player === "string" ? player : player?.ign;
-  const presetId = typeof player === "object" ? String(player?.robloxId || "").trim() : "";
-  const key = String(username || "").trim().toLowerCase();
-  if (!key && !presetId) return null;
+function buildRobloxHeadshotUrl(robloxIds) {
+  return `https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds=${robloxIds.join(",")}&size=180x180&format=Png&isCircular=false`;
+}
 
-  const cacheKey = presetId ? `id:${presetId}` : `user:${key}`;
-  if (robloxCache.has(cacheKey)) return robloxCache.get(cacheKey);
-
-  const fallback = {
-    userId: presetId || null,
-    profileUrl: presetId
-      ? `https://www.roblox.com/users/${encodeURIComponent(presetId)}/profile`
-      : `https://www.roblox.com/search/users?keyword=${encodeURIComponent(username)}`,
-    avatarUrl: "assets/cookie-tiers-logo.webp",
-  };
-
+// Oyuncuları tek tek değil toplu soruyoruz; yüzlerce ayrı istek hız sınırına takılıyor
+async function robloxRequest(url, body) {
   try {
-    let userId = presetId;
-
-    if (!userId) {
-      const userRes = await fetch("https://users.roproxy.com/v1/usernames/users", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ usernames: [username], excludeBannedUsers: false }),
-      });
-      if (!userRes.ok) throw new Error("user lookup failed");
-      const userData = await userRes.json();
-      const user = userData?.data?.[0];
-      if (!user?.id) {
-        robloxCache.set(cacheKey, fallback);
-        return fallback;
-      }
-      userId = String(user.id);
-    }
-
-    let avatarUrl = fallback.avatarUrl;
-    const thumbRes = await fetch(buildRobloxHeadshotUrl(userId));
-    if (thumbRes.ok) {
-      const thumbData = await thumbRes.json();
-      const imageUrl = thumbData?.data?.[0]?.imageUrl;
-      if (imageUrl) avatarUrl = imageUrl;
-    }
-
-    const result = {
-      userId,
-      profileUrl: `https://www.roblox.com/users/${encodeURIComponent(userId)}/profile`,
-      avatarUrl,
-    };
-    robloxCache.set(cacheKey, result);
-    if (key) robloxCache.set(`user:${key}`, result);
-    return result;
-  } catch {
-    robloxCache.set(cacheKey, fallback);
-    return fallback;
+    const res = await fetch(
+      url,
+      body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()).data || [];
+  } catch (error) {
+    console.warn("Roblox request failed:", url, error.message);
+    return null;
   }
+}
+
+async function loadRobloxBatch(batch) {
+  const byName = batch.filter((item) => !item.userId);
+  const byId = batch.filter((item) => item.userId);
+
+  const [nameData, idData] = await Promise.all([
+    byName.length
+      ? robloxRequest("https://users.roproxy.com/v1/usernames/users", {
+          usernames: byName.map((item) => item.username),
+          excludeBannedUsers: false,
+        })
+      : [],
+    byId.length
+      ? robloxRequest("https://users.roproxy.com/v1/users", {
+          userIds: byId.map((item) => Number(item.userId)),
+          excludeBannedUsers: false,
+        })
+      : [],
+  ]);
+
+  byName.forEach((item) => {
+    const user = nameData?.find((u) => String(u.requestedUsername).toLowerCase() === item.username.toLowerCase());
+    if (user) {
+      item.userId = String(user.id);
+      item.displayName = user.displayName;
+    }
+    item.notFound = Boolean(nameData) && !user;
+  });
+  byId.forEach((item) => {
+    item.displayName = idData?.find((u) => String(u.id) === item.userId)?.displayName;
+  });
+
+  const ids = batch.map((item) => item.userId).filter(Boolean);
+  const thumbs = ids.length ? await robloxRequest(buildRobloxHeadshotUrl(ids)) : [];
+
+  for (const item of batch) {
+    // Toplu isim sorgusu sonuç vermezse oyuncuyu tek tek sor
+    if (!item.displayName && item.userId) item.displayName = await fetchDisplayName(item.userId);
+    const avatarUrl = thumbs?.find((t) => String(t.targetId) === item.userId)?.imageUrl;
+    const info = {
+      userId: item.userId || null,
+      displayName: item.displayName || item.username,
+      avatarUrl: avatarUrl || DEFAULT_AVATAR,
+    };
+
+    if (item.displayName && avatarUrl) {
+      robloxCache.set(item.cacheKey, info);
+      robloxStore[item.cacheKey] = { info, savedAt: Date.now() };
+      robloxFailedAt.delete(item.cacheKey);
+    } else if (item.notFound) {
+      robloxCache.set(item.cacheKey, info); // böyle bir kullanıcı yok, tekrar sorma
+    } else {
+      robloxFailedAt.set(item.cacheKey, { at: Date.now(), info });
+    }
+    robloxPending.delete(item.cacheKey);
+    item.resolve(info);
+    saveRobloxStore();
+  }
+}
+
+function saveRobloxStore() {
+  try {
+    localStorage.setItem(ROBLOX_STORE_KEY, JSON.stringify(robloxStore));
+  } catch {
+    // Depolama doluysa yalnızca bellekteki kayıt kullanılır
+  }
+}
+
+let robloxSingleBlockedUntil = 0;
+
+async function fetchDisplayName(userId) {
+  if (Date.now() < robloxSingleBlockedUntil) return undefined;
+  try {
+    const res = await fetch(`https://users.roproxy.com/v1/users/${encodeURIComponent(userId)}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()).displayName;
+  } catch (error) {
+    console.warn("Roblox name request failed:", userId, error.message);
+    robloxSingleBlockedUntil = Date.now() + 10000; // sınıra takıldıysak kısa süre bekle
+    return undefined;
+  }
+}
+
+function fetchRobloxProfile(player) {
+  const username = String((typeof player === "string" ? player : player?.ign) || "").trim();
+  const userId = typeof player === "object" ? String(player?.robloxId || "").trim() : "";
+  if (!username && !userId) return Promise.resolve(null);
+
+  const cacheKey = userId ? `id:${userId}` : `user:${username.toLowerCase()}`;
+  if (robloxCache.has(cacheKey)) return Promise.resolve(robloxCache.get(cacheKey));
+  if (robloxPending.has(cacheKey)) return robloxPending.get(cacheKey);
+
+  const failed = robloxFailedAt.get(cacheKey);
+  if (failed && Date.now() - failed.at < ROBLOX_RETRY_MS) return Promise.resolve(failed.info);
+
+  const promise = new Promise((resolve) => {
+    if (!robloxQueue.length) {
+      // Aynı anda istenen herkes tek pakette toplanır
+      setTimeout(() => {
+        const queue = robloxQueue;
+        robloxQueue = [];
+        for (let i = 0; i < queue.length; i += 100) loadRobloxBatch(queue.slice(i, i + 100));
+      }, 0);
+    }
+    robloxQueue.push({ username, userId, cacheKey, resolve });
+  });
+  robloxPending.set(cacheKey, promise);
+  return promise;
+}
+
+function cachedRoblox(p) {
+  return p.robloxId ? robloxCache.get(`id:${p.robloxId}`) : robloxCache.get(`user:${p.ign.toLowerCase()}`);
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 }
 
 function showAvatarFallback(img) {
@@ -182,7 +276,11 @@ function showAvatarFallback(img) {
 function hydrateTsbAvatars(list) {
   list.forEach(async (p) => {
     const info = await fetchRobloxProfile(p);
-    if (!info || !info.avatarUrl || info.avatarUrl === "assets/cookie-tiers-logo.webp") return;
+    if (!info) return;
+    document
+      .querySelectorAll(`.player-name[data-roblox="${encodeURIComponent(p.ign)}"]`)
+      .forEach((el) => (el.textContent = info.displayName));
+    if (info.avatarUrl === "assets/cookie-tiers-logo.webp") return;
     document
       .querySelectorAll(`.tsb-avatar-img[data-roblox="${encodeURIComponent(p.ign)}"]`)
       .forEach((img) => {
@@ -550,6 +648,7 @@ function renderKits() {
   bar.querySelectorAll(".kit-tab").forEach((btn) => {
     btn.onclick = () => {
       kit = btn.dataset.kit;
+      savePage();
       shownView = "";
       render();
     };
@@ -611,10 +710,9 @@ function renderTsbBoard(filtered) {
     .map((p, idx) => {
       const rankClass = idx === 0 ? "rank-1" : idx === 1 ? "rank-2" : idx === 2 ? "rank-3" : "";
       const subLabel = TSB_SUB_LABEL[p.sub] || "LOW";
-      const initials = p.ign.slice(0, 2).toUpperCase();
-      const cached = p.robloxId
-        ? robloxCache.get(`id:${p.robloxId}`)
-        : robloxCache.get(`user:${p.ign.toLowerCase()}`);
+      const cached = cachedRoblox(p);
+      const shownName = cached ? escapeHtml(cached.displayName) : "…";
+      const initials = cached ? escapeHtml(cached.displayName.slice(0, 2).toUpperCase()) : "?";
       const hasAvatar = Boolean(cached && cached.avatarUrl && cached.avatarUrl !== "assets/cookie-tiers-logo.webp");
       const retiredTag = p.retired ? `<span class="retired-pill">Retired</span>` : "";
 
@@ -635,7 +733,7 @@ function renderTsbBoard(filtered) {
                 class="tsb-avatar-img"
                 data-roblox="${encodeURIComponent(p.ign)}"
                 src="${hasAvatar ? cached.avatarUrl : ""}"
-                alt="${p.ign}"
+                alt=""
                 onerror="showAvatarFallback(this)"
                 style="width:100%; height:100%; object-fit:cover; display:${hasAvatar ? "block" : "none"};"
               />
@@ -643,7 +741,7 @@ function renderTsbBoard(filtered) {
             </div>
             <div>
               <div class="name-line">
-                <span class="player-name">${p.ign}</span>
+                <span class="player-name" data-roblox="${encodeURIComponent(p.ign)}">${shownName}</span>
                 ${retiredTag}
               </div>
               <div class="player-sub">TSB Player</div>
@@ -696,6 +794,20 @@ function renderCharactersSoon() {
 }
 
 function render() {
+  const isHome = game === "home";
+  document.getElementById("homeWrap").style.display = isHome ? "block" : "none";
+  document.getElementById("search").style.display = isHome ? "none" : "";
+  if (isHome) updateHomeData();
+  const isJjs = game === "jjs";
+  document.getElementById("jjsWrap").style.display = isJjs ? "block" : "none";
+  document.querySelector(".board-meta").style.display = isJjs || isHome ? "none" : "";
+  document.getElementById("search").style.visibility = isJjs ? "hidden" : "";
+  if (isJjs || isHome) {
+    ["kitBar", "rankLegend", "overallWrap", "tierGridWrap", "tsbWrap"].forEach(
+      (id) => (document.getElementById(id).style.display = "none")
+    );
+    return;
+  }
   renderKits();
   playEnter();
 
@@ -712,7 +824,7 @@ function render() {
   const source = players[game] || [];
 
   const filtered = source.filter(
-    (p) => !q || nameMatches(p.ign, q)
+    (p) => !q || nameMatches(p.ign, q) || (game === "tsb" && nameMatches(cachedRoblox(p)?.displayName || "", q))
   );
 
   if (countEl) {
@@ -867,6 +979,7 @@ function openProfile(p, rank) {
   const overallEl = document.getElementById("mOverall");
 
   document.getElementById("mName").textContent = p.ign;
+  document.getElementById("mName").dataset.ign = "";
   document.getElementById("mDiscord").textContent = p.region || "GLB";
 
   // İlk üç için altın / gümüş / bronz pencere görünümü
@@ -877,24 +990,19 @@ function openProfile(p, rank) {
   animateCounter(rankEl, rank, 450, ".");
 
   if (p.mode === "tsb") {
-    const cached = p.robloxId
-      ? robloxCache.get(`id:${p.robloxId}`)
-      : robloxCache.get(`user:${p.ign.toLowerCase()}`);
-
+    const cached = cachedRoblox(p);
+    const nameEl = document.getElementById("mName");
+    nameEl.textContent = cached?.displayName || "…";
+    nameEl.dataset.ign = p.ign;
     avatarEl.src = cached?.avatarUrl || "assets/cookie-tiers-logo.webp";
-    profileBtn.style.display = "inline-flex";
-    profileBtn.textContent = "Roblox ↗";
-    profileBtn.href =
-      cached?.profileUrl ||
-      (p.robloxId
-        ? `https://www.roblox.com/users/${encodeURIComponent(p.robloxId)}/profile`
-        : `https://www.roblox.com/search/users?keyword=${encodeURIComponent(p.ign)}`);
+    profileBtn.style.display = "none";
+    profileBtn.removeAttribute("href");
 
     if (!cached) {
       fetchRobloxProfile(p).then((info) => {
-        if (document.getElementById("mName").textContent === p.ign && info) {
+        if (nameEl.dataset.ign === p.ign && info) {
+          nameEl.textContent = info.displayName;
           avatarEl.src = info.avatarUrl;
-          profileBtn.href = info.profileUrl;
         }
       });
     }
@@ -988,19 +1096,21 @@ function initEvents() {
 
   if (searchInput) searchInput.oninput = render;
 
+  // Sayfa adresi (#home, #mc, #tsb, #jjs) hangi ekranın açılacağını belirler
   document.querySelectorAll(".mode-btn").forEach((btn) => {
     btn.onclick = () => {
-      document.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      game = btn.dataset.game;
-      kit = "overall";
-      shownView = "";
-      render();
+      location.hash = btn.dataset.game;
     };
+  });
+  window.addEventListener("hashchange", () => {
+    openPage();
+    render();
   });
 
   setInterval(() => {
-    if (document.visibilityState === "visible") loadDatabase(false);
+    if (document.visibilityState !== "visible") return;
+    loadDatabase(false);
+    if (game === "tsb") hydrateTsbAvatars(players.tsb); // yüklenemeyen profilleri yeniden dener
   }, AUTO_REFRESH_MS);
 
   document.addEventListener("visibilitychange", () => {
@@ -1008,9 +1118,177 @@ function initEvents() {
   });
 }
 
+const PAGE_KEY = "cookietiers_page";
+
+// Açık sayfayı (ör. "mc/sword") hem adrese hem sekme hafızasına yazar; F5 aynı yeri açar
+function savePage() {
+  const page = kit === "overall" ? game : `${game}/${kit}`;
+  history.replaceState(null, "", `#${page}`);
+  try {
+    sessionStorage.setItem(PAGE_KEY, page);
+  } catch {
+    // Gizli mod vb. durumlarda yalnızca adres kullanılır
+  }
+}
+
+function readSavedPage() {
+  const fromHash = location.hash.slice(1);
+  if (fromHash) return fromHash;
+  try {
+    return sessionStorage.getItem(PAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function openPage() {
+  const [name, sub] = readSavedPage().split("/");
+  game = GAMES.includes(name) ? name : "home";
+  const subPages = game === "mc" ? KITS.map((k) => k.key) : game === "tsb" ? ["characters"] : [];
+  kit = subPages.includes(sub) ? sub : "overall";
+  shownView = "";
+  savePage();
+  document.querySelectorAll(".mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.game === game));
+  closeProfile();
+  setFaqOpen(false);
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+
+// Lobideki canlı sayılar ve ilk üç oyuncu
+function updateHomeData() {
+  [["statMc", players.mc.length], ["statTsb", players.tsb.length]].forEach(([id, count]) => {
+    const el = document.getElementById(id);
+    if (!count) el.textContent = "—";
+    else if (el.textContent !== String(count)) animateCounter(el, count, 900);
+  });
+
+  const top = [...players.mc].sort((a, b) => b.total - a.total).slice(0, 3);
+  document.getElementById("homeTopStep").style.display = top.length || players.tsb.length ? "" : "none";
+  document.getElementById("homeTopMcGroup").style.display = top.length ? "" : "none";
+  updateHomeTsb();
+  const list = document.getElementById("homeTop");
+  list.innerHTML = top
+    .map(
+      (p, i) => `
+        <button type="button" class="top-${i + 1}">
+          <b>${i + 1}.</b>
+          <img src="https://mc-heads.net/avatar/${encodeURIComponent(p.ign)}/40" alt="" />
+          <span>${escapeHtml(p.ign)}<small>${combatTitle(p.total)}</small></span>
+          <em>${p.total} cookies</em>
+        </button>`
+    )
+    .join("");
+  list.querySelectorAll("button").forEach((btn, i) => (btn.onclick = () => openProfile(top[i], i + 1)));
+}
+
+function updateHomeTsb() {
+  const top = [...players.tsb].sort(compareTsbPlayers).slice(0, 3);
+  document.getElementById("homeTopTsbGroup").style.display = top.length ? "" : "none";
+  const list = document.getElementById("homeTopTsb");
+  list.innerHTML = top
+    .map((p, i) => {
+      const cached = cachedRoblox(p);
+      return `
+        <button type="button" class="top-${i + 1}">
+          <b>${i + 1}.</b>
+          <img src="${escapeHtml(cached?.avatarUrl || "assets/cookie-tiers-logo.webp")}" alt="" />
+          <span><span class="top-name">${escapeHtml(cached?.displayName || "…")}</span><small>${escapeHtml(p.tier)} · ${TSB_SUB_LABEL[p.sub]}</small></span>
+          <em>${p.elo} Elo</em>
+        </button>`;
+    })
+    .join("");
+
+  list.querySelectorAll("button").forEach((btn, i) => {
+    btn.onclick = () => openProfile(top[i], i + 1);
+    // Roblox adı ve avatarı sonradan gelir
+    fetchRobloxProfile(top[i]).then((info) => {
+      if (!info) return;
+      btn.querySelector(".top-name").textContent = info.displayName;
+      btn.querySelector("img").src = info.avatarUrl;
+    });
+  });
+}
+
+function initHome() {
+  document.getElementById("homeKits").innerHTML = KITS.map((k) => kitIconHtml(k)).join("");
+  const points = [[60, 45], [30, 20], [10, 6], [4, 3], [2, 1]];
+  document.getElementById("homeRanks").innerHTML = [5, 4, 3, 2, 1]
+    .map((n, i) => {
+      const whole = cookieBadge(KITS[7], { code: `H${n}`, retired: false }, i);
+      const bitten = cookieBadge(KITS[7], { code: `L${n}`, retired: false }, i);
+      return `<figure><div>${whole}${bitten}</div><figcaption>${RANK_NAMES[i + 1]}<small>${points[i].join(" / ")}</small></figcaption></figure>`;
+    })
+    .join("");
+  document.getElementById("homeKitGrid").innerHTML = KITS.map(
+    (k) => `<a href="#mc/${k.key}">${kitIconHtml(k)}<span>${k.label}</span></a>`
+  ).join("");
+  document.getElementById("homeFaq").onclick = () => setFaqOpen(true);
+
+  // Üstteki ilerleme çubuğu
+  const progress = document.getElementById("homeProgress");
+  window.addEventListener(
+    "scroll",
+    () => {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      progress.style.transform = `scaleX(${max > 0 ? Math.min(1, window.scrollY / max) : 0})`;
+    },
+    { passive: true }
+  );
+
+  // Uzaydaki yıldızlar
+  document.getElementById("stars").innerHTML = Array.from({ length: 160 }, () => {
+    const size = (Math.random() * 2 + 0.8).toFixed(1);
+    return `<i style="left:${(Math.random() * 100).toFixed(2)}%;top:${(Math.random() * 130).toFixed(2)}%;width:${size}px;height:${size}px;animation-delay:-${(Math.random() * 4).toFixed(2)}s"></i>`;
+  }).join("");
+
+  document.querySelectorAll("#homeKits > *").forEach((el, i) => el.style.setProperty("--i", i));
+
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+  // Kurabiye sürekli yavaşça döner, kaydırınca hızlanır
+  const cookie = document.getElementById("homeCookie");
+  const stars = document.getElementById("stars");
+  const spin = (time) => {
+    if (game === "home") {
+      cookie.style.transform = `rotate(${window.scrollY * 0.06 + time * 0.003}deg)`;
+      stars.style.transform = `translateY(${-window.scrollY * 0.08}px)`;
+    }
+    requestAnimationFrame(spin);
+  };
+  requestAnimationFrame(spin);
+
+  // Kartlar fareyi takip ederek hafifçe eğilir
+  document.querySelectorAll(".home-card").forEach((card) => {
+    card.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "mouse") return;
+      const box = card.getBoundingClientRect();
+      card.style.setProperty("--rx", `${(0.5 - (e.clientY - box.top) / box.height) * 10}deg`);
+      card.style.setProperty("--ry", `${((e.clientX - box.left) / box.width - 0.5) * 10}deg`);
+    });
+    card.addEventListener("pointerleave", () => {
+      card.style.removeProperty("--rx");
+      card.style.removeProperty("--ry");
+    });
+  });
+
+  // Yazılar ekrana girince sırayla belirir
+  if (!("IntersectionObserver" in window)) return;
+  const observer = new IntersectionObserver(
+    (entries) =>
+      entries.forEach((e) => e.target.classList.toggle("seen", e.isIntersecting)),
+    { rootMargin: "0px 0px -15% 0px" }
+  );
+  document.querySelectorAll(".step").forEach((step) => {
+    step.classList.add("reveal");
+    observer.observe(step);
+  });
+}
+
+initHome();
 initEvents();
+openPage();
 hydrateInitialCache();
-if (!players.mc.length && !players.tsb.length) {
+if (game === "home" || (!players.mc.length && !players.tsb.length)) {
   render();
 }
 loadDatabase(false);
